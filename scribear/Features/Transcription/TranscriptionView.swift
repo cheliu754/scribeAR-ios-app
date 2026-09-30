@@ -2,10 +2,7 @@
 //  TranscriptionView.swift
 //  scribear
 //
-//  Purpose: Owns the user interface for starting and viewing a transcription.
-//  Connections: It observes TranscriptionViewModel, which coordinates
-//  recording, SpeechTranscriptionService, Transcript creation, and optional
-//  Foundation Models cleanup. ContentView presents this feature as its detail.
+//  Purpose: Owns the user interface for starting and viewing a live transcription.
 //
 
 import SwiftUI
@@ -34,7 +31,7 @@ struct TranscriptionView: View {
                     Text(
                         viewModel.isRecording
                             ? "Stop Transcription"
-                        : "Tap to Start Transcription"
+                            : "Tap to Start Transcription"
                     )
                     .font(.headline)
                     .foregroundStyle(viewModel.isRecording ? .red : .primary)
@@ -70,8 +67,13 @@ struct TranscriptionView: View {
 
     private var transcriptionOutput: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let transcript = viewModel.currentTranscript,
-               !transcript.text.isEmpty {
+            if let errorMessage = viewModel.errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 28)
+            } else if let transcript = viewModel.currentTranscript,
+                      !transcript.text.isEmpty {
                 ScrollView {
                     Text(transcript.text)
                         .frame(maxWidth: .infinity, alignment: .leading)

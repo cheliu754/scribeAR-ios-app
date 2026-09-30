@@ -2,10 +2,7 @@
 //  TranscriptionViewModel.swift
 //  scribear
 //
-//  Purpose: Coordinates recording/transcription state for the transcription UI.
-//  Connections: This layer will call SpeechTranscriptionService for audio,
-//  FoundationModelsService for optional cleanup, and publish Transcript values
-//  to TranscriptionView without putting service logic in the view.
+//  Purpose: Coordinates recording, live transcription, and waveform state.
 //
 
 import Foundation
@@ -15,26 +12,48 @@ import Observation
 @Observable
 final class TranscriptionViewModel {
     private let speechService = SpeechTranscriptionService()
+
     var currentTranscript: Transcript?
     var isRecording = false
     var audioLevels: [CGFloat] = []
+    var errorMessage: String?
 
     func startRecording() {
-        wireUpMicrophone()
-        isRecording = true
-    }
+        guard !isRecording else { return }
 
-    // TODO: Replace this placeholder with the microphone audio pipeline.
-    // This function should request permission, configure AVAudioSession,
-    // start an audio engine/tap, and convert incoming audio buffers into
-    // normalized levels for audioLevels and speech transcription.
-    private func wireUpMicrophone() {
-        // TODO: Implement microphone permission and audio streaming.
+        errorMessage = nil
+        isRecording = true
+        currentTranscript = Transcript(title: "New transcription", text: "")
+        audioLevels = []
+
+        Task {
+            do {
+                try await speechService.start(
+                    onAudioLevel: { [weak self] level in
+                        guard let self else { return }
+                        self.audioLevels.append(level)
+                        if self.audioLevels.count > 72 {
+                            self.audioLevels.removeFirst(self.audioLevels.count - 72)
+                        }
+                    },
+                    onText: { [weak self] text in
+                        guard let self, !text.isEmpty else { return }
+                        self.currentTranscript?.text = text
+                    }
+                )
+            } catch {
+                isRecording = false
+                errorMessage = error.localizedDescription
+                currentTranscript = nil
+                audioLevels = []
+            }
+        }
     }
 
     func stopRecording() {
-        // Stop the recorder and clear live levels after the final transcript
-        // has been passed to speechService.
+        guard isRecording else { return }
+
+        speechService.stop()
         isRecording = false
         audioLevels = []
     }
