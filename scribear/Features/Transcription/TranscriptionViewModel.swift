@@ -47,7 +47,7 @@ final class TranscriptionViewModel {
 
                         self.currentTranscript?.text = self.sessionPrefix.isEmpty
                             ? sessionText
-                            : "\\(self.sessionPrefix)\\n\\n\\(sessionText)"
+                            : "\(self.sessionPrefix)\n\n\(sessionText)"
                     }
                 )
             } catch {

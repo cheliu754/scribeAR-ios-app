@@ -74,10 +74,21 @@ struct TranscriptionView: View {
                     .padding(.top, 28)
             } else if let transcript = viewModel.currentTranscript,
                       !transcript.text.isEmpty {
-                ScrollView {
-                    Text(transcript.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        Text(transcript.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .id("transcript-bottom")
+                    }
+                    .onAppear {
+                        proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                    }
+                    .onChange(of: transcript.text) { _, _ in
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo("transcript-bottom", anchor: .bottom)
+                        }
+                    }
                 }
             } else if viewModel.isRecording {
                 Text("Listening…")
