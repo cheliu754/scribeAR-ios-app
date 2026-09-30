@@ -12,6 +12,7 @@ import Observation
 @Observable
 final class TranscriptionViewModel {
     private let speechService = SpeechTranscriptionService()
+    private var sessionPrefix = ""
 
     var currentTranscript: Transcript?
     var isRecording = false
@@ -23,7 +24,10 @@ final class TranscriptionViewModel {
 
         errorMessage = nil
         isRecording = true
-        currentTranscript = Transcript(title: "New transcription", text: "")
+        sessionPrefix = currentTranscript?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if currentTranscript == nil {
+            currentTranscript = Transcript(title: "New transcription", text: "")
+        }
         audioLevels = []
 
         Task {
@@ -37,14 +41,18 @@ final class TranscriptionViewModel {
                         }
                     },
                     onText: { [weak self] text in
-                        guard let self, !text.isEmpty else { return }
-                        self.currentTranscript?.text = text
+                        guard let self else { return }
+                        let sessionText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !sessionText.isEmpty else { return }
+
+                        self.currentTranscript?.text = self.sessionPrefix.isEmpty
+                            ? sessionText
+                            : "\\(self.sessionPrefix)\\n\\n\\(sessionText)"
                     }
                 )
             } catch {
                 isRecording = false
                 errorMessage = error.localizedDescription
-                currentTranscript = nil
                 audioLevels = []
             }
         }
