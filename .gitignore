@@ -1,0 +1,5 @@
+.model-build/
+Models/Whisper/
+*.aimodel
+*.aimodelc
+**/xcuserdata/
