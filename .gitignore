@@ -1,5 +1,54 @@
+# macOS metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.DocumentRevisions-V100/
+.fseventsd/
+.Spotlight-V100/
+.TemporaryItems/
+.Trashes/
+
+# Xcode and Swift build output / per-user state
+DerivedData/
+.deriveddata*/
+build/
+.build/
+*.xcuserstate
+**/xcuserdata/
+*.xccheckout
+*.xcscmblueprint
+*.moved-aside
+*.dSYM
+*.dSYM.zip
+*.ipa
+
+# Generated models, downloads, and benchmark output
 .model-build/
+.metal_toolchain_download/
 Models/Whisper/
 *.aimodel
+*.aimodel*/
 *.aimodelc
-**/xcuserdata/
+benchmark_assets/*
+!benchmark_assets/README.md
+benchmark_results/
+
+# Local environment and tool configuration
+.env
+.env.*
+!.env.example
+!.env.sample
+.mcp.json
+*.local.xcconfig
+Local.xcconfig
+Secrets.xcconfig
+
+# Credentials, signing material, and provisioning profiles
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.credentials
