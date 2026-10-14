@@ -6,11 +6,14 @@
 //
 
 import AVFAudio
+import Foundation
 import Speech
 
 @MainActor
 final class SpeechTranscriptionService {
     private let audioEngine = AVAudioEngine()
+    private let audioSessionController = AudioSessionController()
+    private let audioGain = AudioGainBox(value: 1.0)
     private let speechRecognizer = SFSpeechRecognizer()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
@@ -26,6 +29,7 @@ final class SpeechTranscriptionService {
         }
 
         stop()
+        try await audioSessionController.activate()
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -55,9 +59,8 @@ final class SpeechTranscriptionService {
             onBus: 0,
             bufferSize: 1_024,
             format: recordingFormat
-        ) { [weak self] buffer, _ in
-            guard let self else { return }
-
+        ) { [audioGain] buffer, _ in
+            Self.applyGain(audioGain.value, to: buffer)
             request.append(buffer)
             let level = Self.rmsLevel(for: buffer)
 
@@ -78,6 +81,10 @@ final class SpeechTranscriptionService {
         }
     }
 
+    func setInputGain(_ gain: Float) {
+        audioGain.value = min(4.0, max(1.0, gain))
+    }
+
     func stop() {
         if audioEngine.isRunning {
             audioEngine.stop()
@@ -88,6 +95,9 @@ final class SpeechTranscriptionService {
         recognitionTask?.cancel()
         recognitionTask = nil
         recognitionRequest = nil
+        Task {
+            await audioSessionController.deactivate()
+        }
     }
 
     private func requestPermissions() async throws {
@@ -104,6 +114,22 @@ final class SpeechTranscriptionService {
         let microphoneAuthorized = await AVAudioApplication.requestRecordPermission()
         guard microphoneAuthorized else {
             throw SpeechTranscriptionServiceError.microphonePermissionDenied
+        }
+    }
+
+    private static func applyGain(_ gain: Float, to buffer: AVAudioPCMBuffer) {
+        let frameCount = Int(buffer.frameLength)
+        let channelCount = Int(buffer.format.channelCount)
+
+        guard frameCount > 0, channelCount > 0,
+              let channelData = buffer.floatChannelData else {
+            return
+        }
+
+        for channel in 0..<channelCount {
+            for frame in 0..<frameCount {
+                channelData[channel][frame] = min(1.0, max(-1.0, channelData[channel][frame] * gain))
+            }
         }
     }
 
@@ -129,10 +155,33 @@ final class SpeechTranscriptionService {
     }
 }
 
+private final class AudioGainBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedValue: Float
+
+    init(value: Float) {
+        storedValue = value
+    }
+
+    var value: Float {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedValue
+        }
+        set {
+            lock.lock()
+            storedValue = newValue
+            lock.unlock()
+        }
+    }
+}
+
 enum SpeechTranscriptionServiceError: LocalizedError {
     case unavailable
     case speechPermissionDenied
     case microphonePermissionDenied
+    case audioSessionActivationFailed
 
     var errorDescription: String? {
         switch self {
@@ -142,6 +191,8 @@ enum SpeechTranscriptionServiceError: LocalizedError {
             "Speech recognition permission was denied."
         case .microphonePermissionDenied:
             "Microphone permission was denied."
+        case .audioSessionActivationFailed:
+            "The audio session could not be activated."
         }
     }
 }

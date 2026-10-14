@@ -59,6 +59,19 @@ struct TranscriptionView: View {
 
             transcriptionOutput
                 .allowsHitTesting(false)
+
+            VStack(spacing: 10) {
+                TranscriptionModelPicker(selection: $viewModel.selectedModel)
+                    .disabled(viewModel.isRecording)
+
+                AudioGainControl(gain: $viewModel.inputGain)
+                    .onChange(of: viewModel.inputGain) { _, newValue in
+                        viewModel.setInputGain(newValue)
+                    }
+            }
+            .padding(.horizontal, 28)
+            .padding(.bottom, 96)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
@@ -101,6 +114,58 @@ struct TranscriptionView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 28)
         .padding(.top, 28)
+    }
+}
+
+private struct TranscriptionModelPicker: View {
+    @Binding private var selection: TranscriptionModel
+
+    init(selection: Binding<TranscriptionModel>) {
+        _selection = selection
+    }
+
+    var body: some View {
+        Picker("Transcription model", selection: $selection) {
+            ForEach(TranscriptionModel.allCases) { model in
+                Text(model.displayName)
+                    .tag(model)
+            }
+        }
+        .pickerStyle(.menu)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .accessibilityLabel("Transcription model")
+    }
+}
+
+private struct AudioGainControl: View {
+    @Binding private var gain: Double
+
+    init(gain: Binding<Double>) {
+        _gain = gain
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("Input gain", systemImage: "waveform.path.ecg")
+                Spacer()
+                HStack(spacing: 2) {
+                    Text(gain, format: .number.precision(.fractionLength(1)))
+                    Text("×")
+                }
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: $gain, in: 1...4, step: 0.1)
+                .accessibilityLabel("Input gain")
+                .accessibilityValue(Text(gain, format: .number.precision(.fractionLength(1))))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
     }
 }
 

@@ -12,6 +12,7 @@ import Observation
 @Observable
 final class TranscriptionViewModel {
     private let speechService = SpeechTranscriptionService()
+    private let whisperService = WhisperTranscriptionService()
     private var sessionPrefix = ""
     private var lastRecognitionText = ""
     private var sessionText = ""
@@ -19,6 +20,8 @@ final class TranscriptionViewModel {
     var currentTranscript: Transcript?
     var isRecording = false
     var audioLevels: [CGFloat] = []
+    var inputGain = 1.0
+    var selectedModel: TranscriptionModel = .appleSpeech
     var errorMessage: String?
 
     func startRecording() {
@@ -36,15 +39,32 @@ final class TranscriptionViewModel {
 
         Task {
             do {
-                try await speechService.start(
-                    onAudioLevel: { [weak self] level in
+                let start: (
+                    @escaping @MainActor (CGFloat) -> Void,
+                    @escaping @MainActor (String) -> Void
+                ) async throws -> Void = selectedModel == .whisperLargeV3FP16
+                    ? { [whisperService] onAudioLevel, onText in
+                        try await whisperService.start(
+                            onAudioLevel: onAudioLevel,
+                            onText: onText
+                        )
+                    }
+                    : { [speechService] onAudioLevel, onText in
+                        try await speechService.start(
+                            onAudioLevel: onAudioLevel,
+                            onText: onText
+                        )
+                    }
+
+                try await start(
+                    { [weak self] level in
                         guard let self else { return }
                         self.audioLevels.append(level)
                         if self.audioLevels.count > 72 {
                             self.audioLevels.removeFirst(self.audioLevels.count - 72)
                         }
                     },
-                    onText: { [weak self] text in
+                    { [weak self] text in
                         guard let self else { return }
                         let recognitionText = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !recognitionText.isEmpty else { return }
@@ -76,10 +96,17 @@ final class TranscriptionViewModel {
         }
     }
 
+    func setInputGain(_ gain: Double) {
+        inputGain = min(4.0, max(1.0, gain))
+        speechService.setInputGain(Float(inputGain))
+        whisperService.setInputGain(Float(inputGain))
+    }
+
     func stopRecording() {
         guard isRecording else { return }
 
         speechService.stop()
+        whisperService.stop()
         isRecording = false
         audioLevels = []
     }
