@@ -12,6 +12,12 @@ import SwiftUI
 
 @main
 struct scribearApp: App {
+    init() {
+        if #available(iOS 27.0, *) {
+            WhisperBenchmarkRunner.runIfRequested()
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
