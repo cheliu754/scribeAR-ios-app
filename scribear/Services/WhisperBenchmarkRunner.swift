@@ -2,6 +2,7 @@ import AVFoundation
 import Darwin
 import Foundation
 import OSLog
+import WhisperKit
 
 #if canImport(CoreAI)
 import CoreAI
@@ -41,6 +42,9 @@ struct WhisperBenchmarkReport: Codable {
 #if canImport(CoreAI)
 @available(iOS 27.0, *)
 enum WhisperBenchmarkRunner {
+    private static let coreAIOutputPrefix = "whisper_ipad"
+    private static let whisperKitOutputPrefix = "whisperkit_ipad"
+
     static func runIfRequested() {
         #if DEBUG
         let requested = true
@@ -49,36 +53,81 @@ enum WhisperBenchmarkRunner {
         #endif
         guard requested else { return }
         Task {
-            do {
-                let report = try await run()
-                try write(report: report)
-                whisperBenchmarkLogger.notice("Whisper benchmark completed: successful=\(report.successfulSamples), failed=\(report.failedSamples)")
-            } catch {
-                whisperBenchmarkLogger.error("Whisper benchmark failed: \(error.localizedDescription, privacy: .public)")
-                try? writeFailure(error)
-            }
+            // Run the backends one after another so only one model is resident.
+            await runAndWrite(prefix: coreAIOutputPrefix, backend: "Core AI", benchmark: runCoreAI)
+            await runAndWrite(prefix: whisperKitOutputPrefix, backend: "WhisperKit", benchmark: runWhisperKit)
         }
     }
 
-    private static func run() async throws -> WhisperBenchmarkReport {
+    private static func runAndWrite(
+        prefix: String,
+        backend: String,
+        benchmark: () async throws -> WhisperBenchmarkReport
+    ) async {
+        do {
+            let report = try await benchmark()
+            try write(report: report, prefix: prefix)
+            whisperBenchmarkLogger.notice("\(backend, privacy: .public) benchmark completed: successful=\(report.successfulSamples), failed=\(report.failedSamples)")
+        } catch {
+            whisperBenchmarkLogger.error("\(backend, privacy: .public) benchmark failed: \(error.localizedDescription, privacy: .public)")
+            try? writeFailure(error, prefix: prefix)
+        }
+    }
+
+    private static func runCoreAI() async throws -> WhisperBenchmarkReport {
         let references = try loadReferences()
-        whisperBenchmarkLogger.notice("Loading Whisper large-v3 FP16 on iPad")
+        whisperBenchmarkLogger.notice("Loading Whisper large-v3 FP16 with Core AI")
         let loadStart = CFAbsoluteTimeGetCurrent()
         let model = try await WhisperCoreAIModel()
         let modelLoadTime = CFAbsoluteTimeGetCurrent() - loadStart
-        whisperBenchmarkLogger.notice("Whisper model loaded in \(modelLoadTime, privacy: .public)s")
+        whisperBenchmarkLogger.notice("Core AI model loaded in \(modelLoadTime, privacy: .public)s")
 
+        let results = await benchmarkSamples(references) { samples in
+            let features = WhisperAudioPreprocessor().makeInput(from: samples)
+            return try await model.transcribe(features: features)
+        }
+        return makeReport(
+            whisperModel: "openai/whisper-large-v3, Core AI FP16 aimodel",
+            modelLoadTime: modelLoadTime,
+            results: results
+        )
+    }
+
+    private static func runWhisperKit() async throws -> WhisperBenchmarkReport {
+        let references = try loadReferences()
+        let variant = WhisperKitTranscriptionService.modelVariant
+        whisperBenchmarkLogger.notice("Downloading WhisperKit \(variant, privacy: .public) if needed")
+        // Download first so the measured load time excludes network time.
+        let pipe = try await WhisperKit(WhisperKitConfig(model: variant, verbose: false, load: false))
+        let loadStart = CFAbsoluteTimeGetCurrent()
+        try await pipe.loadModels()
+        let modelLoadTime = CFAbsoluteTimeGetCurrent() - loadStart
+        whisperBenchmarkLogger.notice("WhisperKit model loaded in \(modelLoadTime, privacy: .public)s")
+
+        let options = DecodingOptions(language: "en", skipSpecialTokens: true)
+        let results = await benchmarkSamples(references) { samples in
+            let transcription = try await pipe.transcribe(audioArray: samples, decodeOptions: options)
+            return transcription.map(\.text).joined(separator: " ")
+        }
+        return makeReport(
+            whisperModel: "openai/whisper-large-v3 turbo, WhisperKit \(variant) (Core ML)",
+            modelLoadTime: modelLoadTime,
+            results: results
+        )
+    }
+
+    /// Times `transcribe` on each bundled sample, including feature extraction.
+    private static func benchmarkSamples(
+        _ references: [(String, String)],
+        transcribe: ([Float]) async throws -> String
+    ) async -> [WhisperBenchmarkSampleResult] {
         var results: [WhisperBenchmarkSampleResult] = []
         for (sampleID, reference) in references {
             do {
                 let (samples, duration) = try loadAudio(sampleID: sampleID)
-                let featureStart = CFAbsoluteTimeGetCurrent()
-                let features = WhisperAudioPreprocessor().makeInput(from: samples)
-                let featureTime = CFAbsoluteTimeGetCurrent() - featureStart
-                let inferenceStart = CFAbsoluteTimeGetCurrent()
-                let transcript = try await model.transcribe(features: features)
-                let inferenceTime = CFAbsoluteTimeGetCurrent() - inferenceStart
-                let totalModelTime = featureTime + inferenceTime
+                let start = CFAbsoluteTimeGetCurrent()
+                let transcript = try await transcribe(samples)
+                let totalModelTime = CFAbsoluteTimeGetCurrent() - start
                 let wer = wordErrorRate(reference: reference, hypothesis: transcript)
                 whisperBenchmarkLogger.notice("sample=\(sampleID, privacy: .public) duration=\(duration, privacy: .public)s inference=\(totalModelTime, privacy: .public)s wer=\(wer, privacy: .public)")
                 results.append(.init(
@@ -105,17 +154,29 @@ enum WhisperBenchmarkRunner {
                 ))
             }
         }
+        return results
+    }
 
+    private static func makeReport(
+        whisperModel: String,
+        modelLoadTime: Double,
+        results: [WhisperBenchmarkSampleResult]
+    ) -> WhisperBenchmarkReport {
         let wers = results.compactMap(\.wordErrorRate)
         let inferenceTimes = results.compactMap(\.inferenceDurationSeconds)
         let rtfs = results.compactMap(\.realTimeFactor)
+        #if DEBUG
+        let buildConfiguration = "Debug / iphoneos / arm64"
+        #else
+        let buildConfiguration = "Release / iphoneos / arm64"
+        #endif
         return WhisperBenchmarkReport(
             generatedAt: ISO8601DateFormatter().string(from: Date()),
             benchmark: "LibriSpeech dev-clean",
-            deviceModel: "iPad Pro 11-inch (M4), iPad16,3",
+            deviceModel: hardwareModelIdentifier(),
             osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
-            whisperModel: "openai/whisper-large-v3, Core AI FP16 aimodel",
-            buildConfiguration: "Debug / iphoneos / arm64",
+            whisperModel: whisperModel,
+            buildConfiguration: buildConfiguration,
             modelLoadTimeSeconds: modelLoadTime,
             residentMemoryBytesAfterRun: residentMemoryBytes(),
             successfulSamples: results.filter { $0.error == nil }.count,
@@ -126,6 +187,15 @@ enum WhisperBenchmarkRunner {
             meanRealTimeFactor: rtfs.isEmpty ? nil : rtfs.reduce(0, +) / Double(rtfs.count),
             samples: results
         )
+    }
+
+    /// The device's hardware identifier, such as "iPad16,3".
+    private static func hardwareModelIdentifier() -> String {
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        return withUnsafeBytes(of: &systemInfo.machine) { buffer in
+            String(decoding: buffer.prefix { $0 != 0 }, as: UTF8.self)
+        }
     }
 
     private static func loadReferences() throws -> [(String, String)] {
@@ -194,11 +264,11 @@ enum WhisperBenchmarkRunner {
         return result == KERN_SUCCESS ? UInt64(info.resident_size) : nil
     }
 
-    private static func write(report: WhisperBenchmarkReport) throws {
+    private static func write(report: WhisperBenchmarkReport, prefix: String) throws {
         let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let jsonURL = directory.appendingPathComponent("whisper_ipad_results.json")
-        let csvURL = directory.appendingPathComponent("whisper_ipad_results.csv")
-        let logURL = directory.appendingPathComponent("whisper_ipad_diagnostic.log")
+        let jsonURL = directory.appendingPathComponent("\(prefix)_results.json")
+        let csvURL = directory.appendingPathComponent("\(prefix)_results.csv")
+        let logURL = directory.appendingPathComponent("\(prefix)_diagnostic.log")
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(report).write(to: jsonURL, options: .atomic)
@@ -226,9 +296,9 @@ enum WhisperBenchmarkRunner {
         try summary.write(to: logURL, atomically: true, encoding: .utf8)
     }
 
-    private static func writeFailure(_ error: Error) throws {
+    private static func writeFailure(_ error: Error, prefix: String) throws {
         let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        try "benchmark_error=\(error.localizedDescription)\n".write(to: directory.appendingPathComponent("whisper_ipad_diagnostic.log"), atomically: true, encoding: .utf8)
+        try "benchmark_error=\(error.localizedDescription)\n".write(to: directory.appendingPathComponent("\(prefix)_diagnostic.log"), atomically: true, encoding: .utf8)
     }
 
     private static func csvEscape(_ value: String) -> String {

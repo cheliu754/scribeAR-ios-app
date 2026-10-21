@@ -13,6 +13,8 @@ import Observation
 final class TranscriptionViewModel {
     private let speechService = SpeechTranscriptionService()
     private let whisperService = WhisperTranscriptionService()
+    private let whisperKitService = WhisperKitTranscriptionService()
+    private var activeModel: TranscriptionModel?
     private var sessionPrefix = ""
     private var lastRecognitionText = ""
     private var sessionText = ""
@@ -23,11 +25,15 @@ final class TranscriptionViewModel {
     var inputGain = 1.0
     var selectedModel: TranscriptionModel = .appleSpeech
     var errorMessage: String?
+    var statusMessage: String?
 
     func startRecording() {
         guard !isRecording else { return }
 
+        let model = selectedModel
+        activeModel = model
         errorMessage = nil
+        statusMessage = nil
         isRecording = true
         sessionPrefix = currentTranscript?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         lastRecognitionText = ""
@@ -37,59 +43,43 @@ final class TranscriptionViewModel {
         }
         audioLevels = []
 
+        if model == .whisperKitLargeV3Turbo && !whisperKitService.isModelLoaded {
+            statusMessage = "Preparing the WhisperKit model. The first run downloads about 626 MB and can take several minutes."
+        }
+
+        let onAudioLevel: @MainActor (CGFloat) -> Void = { [weak self] level in
+            guard let self else { return }
+            self.statusMessage = nil
+            self.audioLevels.append(level)
+            if self.audioLevels.count > 72 {
+                self.audioLevels.removeFirst(self.audioLevels.count - 72)
+            }
+        }
+
         Task {
             do {
-                let start: (
-                    @escaping @MainActor (CGFloat) -> Void,
-                    @escaping @MainActor (String) -> Void
-                ) async throws -> Void = selectedModel == .whisperLargeV3FP16
-                    ? { [whisperService] onAudioLevel, onText in
-                        try await whisperService.start(
-                            onAudioLevel: onAudioLevel,
-                            onText: onText
-                        )
-                    }
-                    : { [speechService] onAudioLevel, onText in
-                        try await speechService.start(
-                            onAudioLevel: onAudioLevel,
-                            onText: onText
-                        )
-                    }
-
-                try await start(
-                    { [weak self] level in
-                        guard let self else { return }
-                        self.audioLevels.append(level)
-                        if self.audioLevels.count > 72 {
-                            self.audioLevels.removeFirst(self.audioLevels.count - 72)
-                        }
-                    },
-                    { [weak self] text in
-                        guard let self else { return }
-                        let recognitionText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !recognitionText.isEmpty else { return }
-
-                        let newText: String
-                        if recognitionText.hasPrefix(self.lastRecognitionText) {
-                            newText = String(recognitionText.dropFirst(self.lastRecognitionText.count))
-                        } else {
-                            newText = recognitionText
-                        }
-
-                        self.lastRecognitionText = recognitionText
-                        let trimmedNewText = newText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmedNewText.isEmpty else { return }
-
-                        self.sessionText = self.sessionText.isEmpty
-                            ? trimmedNewText
-                            : "\(self.sessionText) \(trimmedNewText)"
-                        self.currentTranscript?.text = self.sessionPrefix.isEmpty
-                            ? self.sessionText
-                            : "\(self.sessionPrefix)\n\n\(self.sessionText)"
-                    }
-                )
+                switch model {
+                case .appleSpeech:
+                    try await speechService.start(
+                        onAudioLevel: onAudioLevel,
+                        onText: { [weak self] text in self?.appendRecognition(text) }
+                    )
+                case .whisperLargeV3FP16:
+                    try await whisperService.start(
+                        onAudioLevel: onAudioLevel,
+                        onText: { [weak self] text in self?.appendRecognition(text) }
+                    )
+                case .whisperKitLargeV3Turbo:
+                    // Runs until stopRecording() ends the stream.
+                    try await whisperKitService.start(
+                        onAudioLevel: onAudioLevel,
+                        onText: { [weak self] text in self?.replaceSessionText(with: text) }
+                    )
+                }
             } catch {
                 isRecording = false
+                activeModel = nil
+                statusMessage = nil
                 errorMessage = error.localizedDescription
                 audioLevels = []
             }
@@ -105,9 +95,49 @@ final class TranscriptionViewModel {
     func stopRecording() {
         guard isRecording else { return }
 
-        speechService.stop()
-        whisperService.stop()
+        switch activeModel {
+        case .appleSpeech:
+            speechService.stop()
+        case .whisperLargeV3FP16:
+            whisperService.stop()
+        case .whisperKitLargeV3Turbo:
+            whisperKitService.stop()
+        case nil:
+            break
+        }
+        activeModel = nil
         isRecording = false
+        statusMessage = nil
         audioLevels = []
+    }
+
+    /// For backends that report recognition text which may restart or repeat;
+    /// only the part not already seen is appended to the session.
+    private func appendRecognition(_ text: String) {
+        let recognitionText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !recognitionText.isEmpty else { return }
+
+        let newText: String
+        if recognitionText.hasPrefix(lastRecognitionText) {
+            newText = String(recognitionText.dropFirst(lastRecognitionText.count))
+        } else {
+            newText = recognitionText
+        }
+
+        lastRecognitionText = recognitionText
+        let trimmedNewText = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedNewText.isEmpty else { return }
+
+        replaceSessionText(
+            with: sessionText.isEmpty ? trimmedNewText : "\(sessionText) \(trimmedNewText)"
+        )
+    }
+
+    /// For backends that report the full session transcript on every update.
+    private func replaceSessionText(with text: String) {
+        sessionText = text
+        currentTranscript?.text = sessionPrefix.isEmpty
+            ? sessionText
+            : "\(sessionPrefix)\n\n\(sessionText)"
     }
 }

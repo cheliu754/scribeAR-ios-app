@@ -68,6 +68,7 @@ struct TranscriptionView: View {
                     .onChange(of: viewModel.inputGain) { _, newValue in
                         viewModel.setInputGain(newValue)
                     }
+                    .disabled(!viewModel.selectedModel.supportsInputGain)
             }
             .padding(.horizontal, 28)
             .padding(.bottom, 96)
@@ -103,6 +104,9 @@ struct TranscriptionView: View {
                         }
                     }
                 }
+            } else if let statusMessage = viewModel.statusMessage {
+                Label(statusMessage, systemImage: "arrow.down.circle")
+                    .foregroundStyle(.secondary)
             } else if viewModel.isRecording {
                 Text("Listening…")
                     .foregroundStyle(.secondary)

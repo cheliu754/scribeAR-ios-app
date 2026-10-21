@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		B8A1C0012F6A4D0000A1B2C3 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = B8A1C0022F6A4D0000A1B2C3 /* WhisperKit */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		B85604D730468D9700BDEE94 /* scribear.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = scribear.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -36,6 +40,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B8A1C0012F6A4D0000A1B2C3 /* WhisperKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -78,6 +83,7 @@
 			);
 			name = scribear;
 			packageProductDependencies = (
+				B8A1C0022F6A4D0000A1B2C3 /* WhisperKit */,
 			);
 			productName = scribear;
 			productReference = B85604D730468D9700BDEE94 /* scribear.app */;
@@ -107,6 +113,9 @@
 			);
 			mainGroup = B85604CE30468D9700BDEE94;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				B8A1C0032F6A4D0000A1B2C3 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B85604D830468D9700BDEE94 /* Products */;
 			projectDirPath = "";
@@ -349,6 +358,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		B8A1C0032F6A4D0000A1B2C3 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/argmaxinc/argmax-oss-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.1.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B8A1C0022F6A4D0000A1B2C3 /* WhisperKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B8A1C0032F6A4D0000A1B2C3 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */;
+			productName = WhisperKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = B85604CF30468D9700BDEE94 /* Project object */;
 }

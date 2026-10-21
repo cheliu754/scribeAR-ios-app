@@ -19,8 +19,8 @@ final class SpeechTranscriptionService {
     private var recognitionTask: SFSpeechRecognitionTask?
 
     func start(
-        onAudioLevel: @escaping (CGFloat) -> Void,
-        onText: @escaping (String) -> Void
+        onAudioLevel: @escaping @MainActor (CGFloat) -> Void,
+        onText: @escaping @MainActor (String) -> Void
     ) async throws {
         try await requestPermissions()
 
