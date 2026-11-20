@@ -9,6 +9,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "ScribearCore", resources: [.copy("Resources/mel_filters_128.f32")]),
+        .executableTarget(name: "scribear-bench", dependencies: ["ScribearCore"]),
         .testTarget(
             name: "ScribearCoreTests",
             dependencies: ["ScribearCore"],
