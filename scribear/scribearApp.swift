@@ -12,6 +12,10 @@ import SwiftUI
 
 @main
 struct scribearApp: App {
+    init() {
+        BenchmarkRunner.runIfRequested()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

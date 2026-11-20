@@ -6,7 +6,7 @@ Scribear is an iOS transcription app with a SwiftUI interface and three speech-r
 - Whisper large-v3 running through Apple's Core AI framework.
 - Whisper large-v3 turbo running through [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (Core ML).
 
-The recording screen includes live audio levels, selectable transcription models, adjustable input gain, and an in-app transcript history interface.
+The recording screen includes live audio levels, selectable transcription models, adjustable waveform gain, and an in-app transcript history interface.
 
 ## Requirements
 
@@ -51,31 +51,19 @@ The `WhisperKit` product of the `argmax-oss-swift` Swift package is linked to th
 
 The first time the WhisperKit model is selected, the app downloads `large-v3-v20240930_626MB` (about 626 MB) from [argmaxinc/whisperkit-coreml](https://huggingface.co/argmaxinc/whisperkit-coreml) and specializes it for the device. This needs a network connection and can take several minutes; later launches reuse the cached model.
 
-WhisperKit records the microphone and manages the audio session itself, so the input gain control is disabled for this backend.
+WhisperKit records the microphone and manages the audio session itself, so the waveform gain control is disabled for this backend.
 
 ## Running the benchmark
 
-Debug builds run the bundled Whisper benchmark at launch, first with the Core AI backend and then with WhisperKit. Each backend transcribes the same three LibriSpeech `dev-clean` samples and records:
+The benchmark compares the recognition backends on clean, reverberant and noisy speech. It runs on a connected device or, for the Whisper front end, on a Mac. See [benchmark/README.md](benchmark/README.md).
 
-- Model load and inference time
-- Real-time factor
-- Word error rate
-- Resident memory after the run
+## Running the tests
 
-Results are written to the app's Documents directory as:
+The audio and transcript logic lives in a Swift package that also builds for macOS 14, so its tests need no device:
 
-```text
-whisper_ipad_results.json       Core AI
-whisper_ipad_results.csv
-whisper_ipad_diagnostic.log
-whisperkit_ipad_results.json    WhisperKit
-whisperkit_ipad_results.csv
-whisperkit_ipad_diagnostic.log
+```sh
+swift test --package-path Packages/ScribearCore
 ```
-
-The WhisperKit model load time is measured after the download completes, so it excludes network time.
-
-Release builds only run the benchmark when launched with `--run-whisper-benchmark`.
 
 ## Project structure
 
@@ -87,6 +75,8 @@ scribear/
 ├── Services/                 Apple Speech, Core AI, WhisperKit, and audio services
 └── BenchmarkAssets/          Small bundled benchmark fixtures and vocabulary
 
+Packages/ScribearCore/        Resampling, Whisper features and tokens, segmentation, and their tests
+benchmark/                    Evaluation data preparation, device runs, and scoring
 scripts/                      Model export tooling
 benchmark_assets/             Local benchmark workspace (generated files ignored)
 ```
