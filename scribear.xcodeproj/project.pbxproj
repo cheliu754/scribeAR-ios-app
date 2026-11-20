@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		B8A1C0012F6A4D0000A1B2C3 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = B8A1C0022F6A4D0000A1B2C3 /* WhisperKit */; };
+		B8C0DE0130F2A10000A1B2C3 /* ScribearCore in Frameworks */ = {isa = PBXBuildFile; productRef = B8C0DE0230F2A10000A1B2C3 /* ScribearCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -41,6 +42,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B8A1C0012F6A4D0000A1B2C3 /* WhisperKit in Frameworks */,
+				B8C0DE0130F2A10000A1B2C3 /* ScribearCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -84,6 +86,7 @@
 			name = scribear;
 			packageProductDependencies = (
 				B8A1C0022F6A4D0000A1B2C3 /* WhisperKit */,
+				B8C0DE0230F2A10000A1B2C3 /* ScribearCore */,
 			);
 			productName = scribear;
 			productReference = B85604D730468D9700BDEE94 /* scribear.app */;
@@ -115,6 +118,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				B8A1C0032F6A4D0000A1B2C3 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */,
+				B8C0DE0330F2A10000A1B2C3 /* XCLocalSwiftPackageReference "Packages/ScribearCore" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B85604D830468D9700BDEE94 /* Products */;
@@ -359,6 +363,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		B8C0DE0330F2A10000A1B2C3 /* XCLocalSwiftPackageReference "Packages/ScribearCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/ScribearCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		B8A1C0032F6A4D0000A1B2C3 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -375,6 +386,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B8A1C0032F6A4D0000A1B2C3 /* XCRemoteSwiftPackageReference "argmax-oss-swift" */;
 			productName = WhisperKit;
+		};
+		B8C0DE0230F2A10000A1B2C3 /* ScribearCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ScribearCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
