@@ -4,7 +4,7 @@
 //
 //  Purpose: Streams microphone audio through Argmax's WhisperKit (Core ML).
 //  Connections: TranscriptionViewModel selects this service for the WhisperKit
-//  model, and WhisperBenchmarkRunner benchmarks the same model variant.
+//  model, and BenchmarkRunner benchmarks the same model variant.
 //  WhisperKit owns recording, resampling, voice activity detection, feature
 //  extraction, decoding, and the audio session for this path.
 //
@@ -29,9 +29,14 @@ final class WhisperKitTranscriptionService {
         pipe != nil
     }
 
-    /// Records and transcribes until `stop()` is called. The first call
-    /// downloads and specializes the model, which can take several minutes.
-    /// `onText` receives the full session transcript each time it changes.
+    /// Downloads and specializes the model, which can take several minutes the
+    /// first time.
+    func prepare() async throws {
+        _ = try await loadPipe()
+    }
+
+    /// Records and transcribes until `stop()` is called. `onText` receives the
+    /// full session transcript each time it changes.
     func start(
         onAudioLevel: @escaping @MainActor (CGFloat) -> Void,
         onText: @escaping @MainActor (String) -> Void

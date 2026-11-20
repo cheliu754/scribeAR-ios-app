@@ -84,9 +84,8 @@ struct TranscriptionView: View {
             if let errorMessage = viewModel.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
-                    .padding(.horizontal, 28)
-                    .padding(.top, 28)
-            } else if let transcript = viewModel.currentTranscript,
+            }
+            if let transcript = viewModel.currentTranscript,
                       !transcript.text.isEmpty {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -107,6 +106,8 @@ struct TranscriptionView: View {
             } else if let statusMessage = viewModel.statusMessage {
                 Label(statusMessage, systemImage: "arrow.down.circle")
                     .foregroundStyle(.secondary)
+            } else if viewModel.errorMessage != nil {
+                EmptyView()
             } else if viewModel.isRecording {
                 Text("Listening…")
                     .foregroundStyle(.secondary)
@@ -154,7 +155,7 @@ private struct AudioGainControl: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label("Input gain", systemImage: "waveform.path.ecg")
+                Label("Waveform gain", systemImage: "waveform.path.ecg")
                 Spacer()
                 HStack(spacing: 2) {
                     Text(gain, format: .number.precision(.fractionLength(1)))
@@ -164,7 +165,7 @@ private struct AudioGainControl: View {
                     .foregroundStyle(.secondary)
             }
             Slider(value: $gain, in: 1...4, step: 0.1)
-                .accessibilityLabel("Input gain")
+                .accessibilityLabel("Waveform gain")
                 .accessibilityValue(Text(gain, format: .number.precision(.fractionLength(1))))
         }
         .padding(.horizontal, 16)

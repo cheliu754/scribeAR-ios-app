@@ -2,178 +2,132 @@
 //  SpeechTranscriptionService.swift
 //  scribear
 //
-//  Purpose: Captures microphone audio and streams it to Apple's Speech framework.
+//  Purpose: Streams audio to Apple's on-device SpeechAnalyzer.
 //
 
 import AVFAudio
 import Foundation
+import ScribearCore
 import Speech
 
 @MainActor
-final class SpeechTranscriptionService {
-    private let audioEngine = AVAudioEngine()
-    private let audioSessionController = AudioSessionController()
-    private let audioGain = AudioGainBox(value: 1.0)
-    private let speechRecognizer = SFSpeechRecognizer()
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
+final class SpeechTranscriptionService: LiveRecognizer {
+    private struct Session {
+        let analyzer: SpeechAnalyzer
+        let converter: AnalyzerInputConverter
+        let input: AsyncStream<AnalyzerInput>.Continuation
+        let results: Task<Void, Never>
+    }
+
+    private let audioFormat = AVAudioFormat(
+        standardFormatWithSampleRate: Double(WhisperFeatureExtractor.sampleRate), channels: 1)!
+    private var session: Session?
+    private var transcript = TranscriptUpdate()
+    private var onUpdate: (@MainActor (TranscriptUpdate) -> Void)?
+    private var onError: (@MainActor (any Error) -> Void)?
 
     func start(
-        onAudioLevel: @escaping @MainActor (CGFloat) -> Void,
-        onText: @escaping @MainActor (String) -> Void
+        onUpdate: @escaping @MainActor (TranscriptUpdate) -> Void,
+        onError: @escaping @MainActor (any Error) -> Void
     ) async throws {
-        try await requestPermissions()
+        self.onUpdate = onUpdate
+        self.onError = onError
+        transcript = TranscriptUpdate()
+        session = try await makeSession()
+    }
 
-        guard let speechRecognizer, speechRecognizer.isAvailable else {
+    func append(_ samples: [Float]) async {
+        guard !samples.isEmpty else { return }
+        do {
+            // A failed session was dropped; carry on with a fresh one.
+            if session == nil { session = try await makeSession() }
+            guard let session, let buffer = AVAudioPCMBuffer(
+                pcmFormat: audioFormat, frameCapacity: AVAudioFrameCount(samples.count)
+            ) else { return }
+            buffer.frameLength = buffer.frameCapacity
+            buffer.floatChannelData![0].update(from: samples, count: samples.count)
+            for input in try session.converter.convert(buffer, at: nil) {
+                session.input.yield(input)
+            }
+        } catch {
+            await fail(error)
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    func finish() async {
+        if let session {
+            do {
+                for input in try session.converter.flush() {
+                    session.input.yield(input)
+                }
+                session.input.finish()
+                try await session.analyzer.finalizeAndFinishThroughEndOfInput()
+                await session.results.value
+            } catch {
+                await fail(error)
+            }
+        }
+        session = nil
+        transcript.commit(transcript.tentative)
+        onUpdate?(transcript)
+    }
+
+    private func makeSession() async throws -> Session {
+        guard SpeechTranscriber.isAvailable,
+              let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) else {
             throw SpeechTranscriptionServiceError.unavailable
         }
 
-        stop()
-        try await audioSessionController.activate()
-
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        if speechRecognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
+        let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try await request.downloadAndInstall()
         }
-        recognitionRequest = request
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+            throw SpeechTranscriptionServiceError.unavailable
+        }
 
-        recognitionTask = speechRecognizer.recognitionTask(with: request) { result, error in
-            if let result {
-                Task { @MainActor in
-                    onText(result.bestTranscription.formattedString)
+        let (inputSequence, input) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        try await analyzer.start(inputSequence: inputSequence)
+        let results = Task { [weak self] in
+            do {
+                for try await result in transcriber.results {
+                    self?.receive(String(result.text.characters), isFinal: result.isFinal)
                 }
-            }
-
-            if error != nil {
-                Task { @MainActor in
-                    onText("")
-                }
+            } catch {
+                // Ignore the end of a session that was already replaced.
+                guard let self, session?.analyzer === analyzer else { return }
+                await fail(error)
             }
         }
-
-        let inputNode = audioEngine.inputNode
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
-
-        inputNode.installTap(
-            onBus: 0,
-            bufferSize: 1_024,
-            format: recordingFormat
-        ) { [audioGain] buffer, _ in
-            Self.applyGain(audioGain.value, to: buffer)
-            request.append(buffer)
-            let level = Self.rmsLevel(for: buffer)
-
-            Task { @MainActor in
-                onAudioLevel(level)
-            }
-        }
-
-        audioEngine.prepare()
-        do {
-            try audioEngine.start()
-        } catch {
-            inputNode.removeTap(onBus: 0)
-            recognitionTask?.cancel()
-            recognitionTask = nil
-            recognitionRequest = nil
-            throw error
-        }
+        return Session(
+            analyzer: analyzer,
+            converter: AnalyzerInputConverter(analyzerFormat: format),
+            input: input,
+            results: results
+        )
     }
 
-    func setInputGain(_ gain: Float) {
-        audioGain.value = min(4.0, max(1.0, gain))
+    private func receive(_ text: String, isFinal: Bool) {
+        if isFinal {
+            transcript.commit(text)
+        } else {
+            transcript.tentative = text
+        }
+        onUpdate?(transcript)
     }
 
-    func stop() {
-        if audioEngine.isRunning {
-            audioEngine.stop()
-        }
-
-        audioEngine.inputNode.removeTap(onBus: 0)
-        recognitionRequest?.endAudio()
-        recognitionTask?.cancel()
-        recognitionTask = nil
-        recognitionRequest = nil
-        Task {
-            await audioSessionController.deactivate()
-        }
-    }
-
-    private func requestPermissions() async throws {
-        let speechAuthorized = await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { status in
-                continuation.resume(returning: status == .authorized)
-            }
-        }
-
-        guard speechAuthorized else {
-            throw SpeechTranscriptionServiceError.speechPermissionDenied
-        }
-
-        let microphoneAuthorized = await AVAudioApplication.requestRecordPermission()
-        guard microphoneAuthorized else {
-            throw SpeechTranscriptionServiceError.microphonePermissionDenied
-        }
-    }
-
-    private static func applyGain(_ gain: Float, to buffer: AVAudioPCMBuffer) {
-        let frameCount = Int(buffer.frameLength)
-        let channelCount = Int(buffer.format.channelCount)
-
-        guard frameCount > 0, channelCount > 0,
-              let channelData = buffer.floatChannelData else {
-            return
-        }
-
-        for channel in 0..<channelCount {
-            for frame in 0..<frameCount {
-                channelData[channel][frame] = min(1.0, max(-1.0, channelData[channel][frame] * gain))
-            }
-        }
-    }
-
-    private static func rmsLevel(for buffer: AVAudioPCMBuffer) -> CGFloat {
-        guard let channelData = buffer.floatChannelData?[0] else {
-            return 0.04
-        }
-
-        let frameCount = Int(buffer.frameLength)
-        guard frameCount > 0 else {
-            return 0.04
-        }
-
-        var sum: Float = 0
-        for index in 0..<frameCount {
-            let sample = channelData[index]
-            sum += sample * sample
-        }
-
-        let rms = sqrt(sum / Float(frameCount))
-        let normalized = min(1.0, max(0.04, CGFloat((20.0 * log10(max(rms, 0.000_01)) + 60.0) / 60.0)))
-        return normalized
-    }
-}
-
-private final class AudioGainBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var storedValue: Float
-
-    init(value: Float) {
-        storedValue = value
-    }
-
-    var value: Float {
-        get {
-            lock.lock()
-            defer { lock.unlock() }
-            return storedValue
-        }
-        set {
-            lock.lock()
-            storedValue = newValue
-            lock.unlock()
-        }
+    /// Keeps what was recognized so far and drops the session, so that the
+    /// next audio starts a new one.
+    private func fail(_ error: any Error) async {
+        transcript.commit(transcript.tentative)
+        onUpdate?(transcript)
+        onError?(error)
+        guard let failed = session else { return }
+        session = nil
+        failed.input.finish()
+        await failed.analyzer.cancelAndFinishNow()
     }
 }
 

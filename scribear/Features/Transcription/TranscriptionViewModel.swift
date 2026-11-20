@@ -7,137 +7,162 @@
 
 import Foundation
 import Observation
+import ScribearCore
+import UIKit
 
 @MainActor
 @Observable
 final class TranscriptionViewModel {
+    private let microphone = MicrophoneCapture()
     private let speechService = SpeechTranscriptionService()
     private let whisperService = WhisperTranscriptionService()
     private let whisperKitService = WhisperKitTranscriptionService()
-    private var activeModel: TranscriptionModel?
-    private var sessionPrefix = ""
-    private var lastRecognitionText = ""
-    private var sessionText = ""
+    /// The last recording's work. Each recording waits for the one before it,
+    /// so an old session cannot be torn down on top of a new one.
+    private var session: Task<Void, Never>?
+    private var recordingID: UUID?
 
     var currentTranscript: Transcript?
-    var isRecording = false
     var audioLevels: [CGFloat] = []
     var inputGain = 1.0
     var selectedModel: TranscriptionModel = .appleSpeech
     var errorMessage: String?
     var statusMessage: String?
 
+    var isRecording: Bool { recordingID != nil }
+
     func startRecording() {
         guard !isRecording else { return }
 
-        let model = selectedModel
-        activeModel = model
+        let id = UUID()
+        recordingID = id
         errorMessage = nil
         statusMessage = nil
-        isRecording = true
-        sessionPrefix = currentTranscript?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        lastRecognitionText = ""
-        sessionText = ""
-        if currentTranscript == nil {
-            currentTranscript = Transcript(title: "New transcription", text: "")
-        }
         audioLevels = []
+        UIApplication.shared.isIdleTimerDisabled = true
 
-        if model == .whisperKitLargeV3Turbo && !whisperKitService.isModelLoaded {
-            statusMessage = "Preparing the WhisperKit model. The first run downloads about 626 MB and can take several minutes."
-        }
-
-        let onAudioLevel: @MainActor (CGFloat) -> Void = { [weak self] level in
-            guard let self else { return }
-            self.statusMessage = nil
-            self.audioLevels.append(level)
-            if self.audioLevels.count > 72 {
-                self.audioLevels.removeFirst(self.audioLevels.count - 72)
+        switch selectedModel {
+        case .appleSpeech:
+            enqueue { await self.record(id: id, with: self.speechService) }
+        case .whisperLargeV3FP16:
+            enqueue { await self.record(id: id, with: self.whisperService) }
+        case .whisperKitLargeV3Turbo:
+            if !whisperKitService.isModelLoaded {
+                statusMessage = "Preparing the WhisperKit model. The first run downloads about 626 MB and can take several minutes."
             }
-        }
-
-        Task {
-            do {
-                switch model {
-                case .appleSpeech:
-                    try await speechService.start(
-                        onAudioLevel: onAudioLevel,
-                        onText: { [weak self] text in self?.appendRecognition(text) }
-                    )
-                case .whisperLargeV3FP16:
-                    try await whisperService.start(
-                        onAudioLevel: onAudioLevel,
-                        onText: { [weak self] text in self?.appendRecognition(text) }
-                    )
-                case .whisperKitLargeV3Turbo:
-                    // Runs until stopRecording() ends the stream.
-                    try await whisperKitService.start(
-                        onAudioLevel: onAudioLevel,
-                        onText: { [weak self] text in self?.replaceSessionText(with: text) }
-                    )
+            // Not queued, so that a recording with another model does not have
+            // to wait for this download.
+            Task {
+                do {
+                    try await whisperKitService.prepare()
+                    enqueue { await self.recordWithWhisperKit(id: id) }
+                } catch {
+                    fail(error, id: id)
                 }
-            } catch {
-                isRecording = false
-                activeModel = nil
-                statusMessage = nil
-                errorMessage = error.localizedDescription
-                audioLevels = []
             }
+        }
+    }
+
+    private func enqueue(_ work: @escaping @MainActor () async -> Void) {
+        let previous = session
+        session = Task {
+            await previous?.value
+            await work()
         }
     }
 
     func setInputGain(_ gain: Double) {
         inputGain = min(4.0, max(1.0, gain))
-        speechService.setInputGain(Float(inputGain))
-        whisperService.setInputGain(Float(inputGain))
+        microphone.setDisplayGain(Float(inputGain))
     }
 
+    /// Stops listening. Text for audio already heard may still arrive.
     func stopRecording() {
-        guard isRecording else { return }
-
-        switch activeModel {
-        case .appleSpeech:
-            speechService.stop()
-        case .whisperLargeV3FP16:
-            whisperService.stop()
-        case .whisperKitLargeV3Turbo:
-            whisperKitService.stop()
-        case nil:
-            break
-        }
-        activeModel = nil
-        isRecording = false
+        recordingID = nil
+        whisperKitService.stop()
         statusMessage = nil
         audioLevels = []
+        UIApplication.shared.isIdleTimerDisabled = false
     }
 
-    /// For backends that report recognition text which may restart or repeat;
-    /// only the part not already seen is appended to the session.
-    private func appendRecognition(_ text: String) {
-        let recognitionText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !recognitionText.isEmpty else { return }
-
-        let newText: String
-        if recognitionText.hasPrefix(lastRecognitionText) {
-            newText = String(recognitionText.dropFirst(lastRecognitionText.count))
-        } else {
-            newText = recognitionText
+    private func record(id: UUID, with recognizer: any LiveRecognizer) async {
+        guard recordingID == id else { return }
+        let prefix = beginTranscript()
+        let ingest = SpeechAudioIngest()
+        do {
+            try await recognizer.start(
+                onUpdate: { [weak self] update in
+                    guard let self else { return }
+                    // Recognition works again after a temporary error.
+                    if recordingID == id { errorMessage = nil }
+                    show(update.text, after: prefix)
+                },
+                onError: { [weak self] error in
+                    self?.errorMessage = error.localizedDescription
+                }
+            )
+            if recordingID == id {
+                try await microphone.start(
+                    into: ingest,
+                    onAudioLevel: { [weak self] level in self?.show(level, id: id) },
+                    onFailure: { [weak self] error in
+                        self?.fail(error, id: id)
+                    }
+                )
+            }
+        } catch {
+            fail(error, id: id)
         }
 
-        lastRecognitionText = recognitionText
-        let trimmedNewText = newText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedNewText.isEmpty else { return }
-
-        replaceSessionText(
-            with: sessionText.isEmpty ? trimmedNewText : "\(sessionText) \(trimmedNewText)"
-        )
+        while recordingID == id {
+            try? await Task.sleep(for: .milliseconds(100))
+            await recognizer.append(ingest.drain())
+        }
+        await microphone.stop()
+        if let rest = try? ingest.finish() {
+            await recognizer.append(rest)
+        }
+        await recognizer.finish()
     }
 
-    /// For backends that report the full session transcript on every update.
-    private func replaceSessionText(with text: String) {
-        sessionText = text
-        currentTranscript?.text = sessionPrefix.isEmpty
-            ? sessionText
-            : "\(sessionPrefix)\n\n\(sessionText)"
+    /// WhisperKit records by itself and returns when the recording ends.
+    private func recordWithWhisperKit(id: UUID) async {
+        guard recordingID == id else { return }
+        let prefix = beginTranscript()
+        do {
+            try await whisperKitService.start(
+                onAudioLevel: { [weak self] level in self?.show(level, id: id) },
+                onText: { [weak self] text in self?.show(text, after: prefix) }
+            )
+        } catch {
+            fail(error, id: id)
+        }
+    }
+
+    /// Returns the text that the new recording's text goes after.
+    private func beginTranscript() -> String {
+        if currentTranscript == nil {
+            currentTranscript = Transcript(title: "New transcription", text: "")
+        }
+        return currentTranscript?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private func show(_ text: String, after prefix: String) {
+        currentTranscript?.text = [prefix, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    private func show(_ level: CGFloat, id: UUID) {
+        guard recordingID == id else { return }
+        statusMessage = nil
+        audioLevels.append(level)
+        if audioLevels.count > 72 {
+            audioLevels.removeFirst(audioLevels.count - 72)
+        }
+    }
+
+    private func fail(_ error: any Error, id: UUID) {
+        guard recordingID == id else { return }
+        stopRecording()
+        errorMessage = error.localizedDescription
     }
 }
