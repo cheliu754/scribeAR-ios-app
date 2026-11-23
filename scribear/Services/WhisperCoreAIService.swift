@@ -6,7 +6,7 @@ import CoreAI
 #endif
 
 enum WhisperCoreAIError: LocalizedError {
-    case unsupportedOS
+    case coreAIUnavailable
     case modelNotBundled
     case vocabularyNotBundled
     case invalidModel
@@ -15,8 +15,8 @@ enum WhisperCoreAIError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unsupportedOS:
-            return "Whisper large-v3 requires iOS 27 or later."
+        case .coreAIUnavailable:
+            return "Whisper needs Core AI, which the iOS Simulator does not have. Use a device."
         case .modelNotBundled:
             return "The Whisper large-v3 FP16 model is not bundled. Add whisper-large-v3_float16.aimodel to the app target."
         case .vocabularyNotBundled:
@@ -147,6 +147,20 @@ actor WhisperCoreAIModel {
         }
 
         return tokenDecoder.decode(decoderTokens.dropFirst(prompt.count))
+    }
+}
+
+#else
+
+/// The iOS Simulator SDK has no Core AI. This lets the rest of the app build
+/// and run there; choosing Whisper reports an error.
+actor WhisperCoreAIModel {
+    static func shared() async throws -> WhisperCoreAIModel {
+        throw WhisperCoreAIError.coreAIUnavailable
+    }
+
+    func transcribe(features: [Float]) async throws -> String {
+        throw WhisperCoreAIError.coreAIUnavailable
     }
 }
 
