@@ -32,9 +32,9 @@ final class StreamingTests: XCTestCase {
             let speech = { self.noise($0, amplitude: 0.3) }
             let result = segments(room(2) + speech(3) + room(1.5) + speech(2) + room(1.5))
             XCTAssertEqual(result.count, 2)
-            // Speech plus up to 0.3 s before it and the 0.6 s pause after it.
-            XCTAssertEqual(Double(result[0].count) / 16_000, 3.9, accuracy: 0.1)
-            XCTAssertEqual(Double(result[1].count) / 16_000, 2.9, accuracy: 0.1)
+            // Speech plus up to 0.6 s before it and the 0.9 s pause after it.
+            XCTAssertEqual(Double(result[0].count) / 16_000, 4.5, accuracy: 0.1)
+            XCTAssertEqual(Double(result[1].count) / 16_000, 3.5, accuracy: 0.1)
         }
     }
 
@@ -48,7 +48,7 @@ final class StreamingTests: XCTestCase {
         let audio = noise(1, amplitude: 0.000_5) + syllables(15) + gap + syllables(12)
         let result = segments(audio)
         XCTAssertEqual(result.count, 2)
-        XCTAssertEqual(Double(result[0].count) / 16_000, 15.4, accuracy: 0.3)
+        XCTAssertEqual(Double(result[0].count) / 16_000, 15.75, accuracy: 0.3)
         let joined = Array(result.joined())
         XCTAssertEqual(joined.count, audio.count, accuracy: 16_000)
         XCTAssertTrue(joined == audio.suffix(joined.count), "audio was lost or reordered at the cut")
@@ -61,7 +61,8 @@ final class StreamingTests: XCTestCase {
 
     func testPreviewsStayTentativeAndEachSegmentIsCommittedOnce() async throws {
         // Names a segment by its length, as a stand-in for a real recognizer
-        // that revises its guess while the segment grows.
+        // that revises its guess while the segment grows. Lengths include 1.5 s
+        // of lead-in and pause.
         let transcriber = StreamingTranscriber { "w\($0.count / 16_000)" }
         let audio = noise(1, amplitude: 0.001) + noise(5, amplitude: 0.3)
             + noise(1, amplitude: 0.001) + noise(3, amplitude: 0.3) + noise(1, amplitude: 0.001)
@@ -71,7 +72,7 @@ final class StreamingTests: XCTestCase {
             if let update = try await transcriber.append(chunk) { updates.append(update) }
         }
         let final = try await transcriber.finish()
-        XCTAssertEqual(final.text, "w5 w3")
+        XCTAssertEqual(final.text, "w6 w4")
         XCTAssertTrue(updates.contains { $0.committed.isEmpty && !$0.tentative.isEmpty })
         for (old, new) in zip(updates, updates.dropFirst()) {
             XCTAssertTrue(new.committed.hasPrefix(old.committed))

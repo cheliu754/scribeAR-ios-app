@@ -8,15 +8,16 @@ import Foundation
 public struct SpeechSegmenter: Sendable {
     public struct Configuration: Sendable {
         /// Silence that ends a segment.
-        public var pauseSeconds = 0.6
+        public var pauseSeconds = 0.9
         /// Longest segment; a longer one is cut at its quietest recent moment.
         public var maximumSeconds = 20.0
         /// Speech needed before a segment opens.
-        public var onsetSeconds = 0.09
+        public var onsetSeconds = 0.06
         /// Audio kept before the onset so soft first sounds survive.
-        public var leadInSeconds = 0.3
-        /// How far above the noise floor speech must be.
-        public var marginDecibels: Float = 9
+        public var leadInSeconds = 0.6
+        /// How far above the noise floor speech must be. Kept low because speech
+        /// dropped in a noisy room costs far more than noise let through.
+        public var marginDecibels: Float = 4
         /// Frames quieter than this are never speech.
         public var minimumDecibels: Float = -65
 
