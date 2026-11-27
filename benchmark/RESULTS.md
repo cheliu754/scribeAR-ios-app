@@ -1,0 +1,91 @@
+# Results after the fixes
+
+Measured 2026-12-17 on the `dev` set. The `test` set has not been used.
+
+- **On an Apple M2 Max with PyTorch, not on an iPad.** The app's Swift
+  front end made the features and `openai/whisper-large-v3` (float16, greedy)
+  decoded them. Nothing here says how fast the app runs.
+- Each short condition has 60 files and 1,306 words; each long one has 4 files
+  and 1,567 words. Differences below about one point are mostly noise.
+- Speech is read LibriSpeech with added room responses and noise, not a
+  classroom recording.
+
+## Segmentation
+
+WER by condition. "Old" is the first version of the segmenter: 9 dB margin,
+0.3 s lead-in, 0.6 s pause, 0.09 s onset. "New" is the current default: 4 dB,
+0.6 s, 0.9 s, 0.06 s.
+
+| Condition | No segmentation | Old | New | New minus old (95% CI) |
+|---|---|---|---|---|
+| `t1_clean` | 1.68% | 1.61% | 1.76% | -0.35 to +0.75 |
+| `t1_clean_48k` | 1.53% | 1.38% | 1.61% | 0.00 to +0.60 |
+| `t2_snr20` | 2.53% | 2.76% | 2.68% | -0.90 to +0.69 |
+| `t2_snr10` | 2.83% | 5.05% | 2.91% | -3.78 to -0.74 |
+| `t2_snr05` | 4.90% | 19.14% | 5.59% | -18.77 to -8.95 |
+| `t2_snr00` | 9.42% | 43.95% | 10.87% | -42.72 to -23.91 |
+| `t1_long` | 10.02% | 1.53% | 1.66% | -0.14 to +0.44 |
+| `t2_long_snr10` | 8.23% | 4.40% | 1.85% | -4.72 to -0.99 |
+| `noise_only` (words invented) | 3 | 22 | 14 | |
+
+- The old margin discarded quiet speech in noise: 460 of 1,306 words were
+  deleted at 0 dB, against 18 now.
+- "No segmentation" cuts long audio every 30 s, often inside a word, which is
+  why it is poor on the long conditions.
+- The longer pause commits each segment 0.3 s later.
+- The "New" runs also used Whisper's non-speech token suppression, which the
+  app does not have. Adding it to an otherwise identical 4 dB run changed WER by
+  at most 0.23 points, in both directions.
+
+Also tried:
+
+| Variant | `t2_snr05` | `t2_snr00` | `t2_long_snr10` | `t1_long` |
+|---|---|---|---|---|
+| New, with a 3 dB margin | 5.13% | 10.18% | 1.79% | not run |
+| Silero VAD v5, threshold 0.5 | 6.58% | 12.02% | 3.45% | 2.94% |
+
+## Noise reduction before recognition
+
+Without segmentation, against the same audio unprocessed:
+
+| Front end | `t1_clean` | `t2_snr10` | `t2_snr05` | `t2_snr00` |
+|---|---|---|---|---|
+| None | 1.68% | 2.83% | 4.90% | 9.42% |
+| DeepFilterNet3 | 1.91% | 5.44% | 9.88% | 20.83% |
+| Wiener filter | 1.99% | 4.06% | 4.82% | 10.41% |
+
+DeepFilterNet3 is significantly worse in all three noisy conditions. The Wiener
+filter is significantly worse at 10 dB and makes no reliable difference at 5 and
+0 dB. The app therefore does no noise reduction.
+
+## large-v3 or large-v3-turbo
+
+Same features and settings as "New":
+
+| Condition | large-v3 | turbo | Turbo minus large-v3 (95% CI) |
+|---|---|---|---|
+| `t1_clean` | 1.76% | 1.91% | -0.16 to +0.57 |
+| `t1_clean_48k` | 1.61% | 1.76% | -0.13 to +0.46 |
+| `t2_snr20` | 2.68% | 2.53% | -0.70 to +0.41 |
+| `t2_snr10` | 2.91% | 3.29% | -0.48 to +1.22 |
+| `t2_snr05` | 5.59% | 5.21% | -1.58 to +0.60 |
+| `t2_snr00` | 10.87% | 11.26% | -0.75 to +1.47 |
+| `t1_long` | 1.66% | 1.85% | -0.15 to +0.58 |
+| `t2_long_snr10` | 1.85% | 2.55% | +0.25 to +1.08 |
+| `noise_only` (words invented) | 14 | 143 | |
+
+- Turbo is significantly worse only on long noisy audio, by 0.70 points.
+- Of turbo's 143 invented words, most are one 10 s file that decoded to an
+  endless "G-g-g-g". It also wrote two fluent sentences that nobody said.
+- Whisper's usual limits (reject a segment when its mean log probability is
+  below -1 or its text compresses more than 2.4 times) would catch all three of
+  those segments. They would also reject 2 of turbo's 189 speech segments and
+  none of large-v3's. The app does not apply these limits yet.
+- Turbo's no-speech probability is about 1e-10 even on pure noise, so it cannot
+  be used to detect silence.
+
+## Not measured
+
+- Anything on an iPad: speed, memory, heat, the Core AI runtime, Apple Speech.
+- Delay between speech and text.
+- Real classrooms, distant microphones, accents, overlapping speakers.

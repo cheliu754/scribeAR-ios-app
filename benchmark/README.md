@@ -54,3 +54,4 @@ Backends are `whisper` (Core AI), `whisperkit`, `speech` (SpeechAnalyzer) and
 ## Results
 
 - [BASELINE.md](BASELINE.md): before the fixes
+- [RESULTS.md](RESULTS.md): after the fixes
