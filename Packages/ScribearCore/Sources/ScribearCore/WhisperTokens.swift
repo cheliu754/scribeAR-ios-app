@@ -1,4 +1,3 @@
-import Accelerate
 import Foundation
 
 /// Special token IDs of the large-v3 family (including turbo).
@@ -50,11 +49,4 @@ public struct WhisperTokenDecoder: Sendable {
         }
         return table
     }()
-}
-
-/// The most likely token of one row of logits, and its log probability.
-public func mostLikelyToken(in logits: [Float]) -> (token: Int32, logProbability: Float) {
-    let (index, maximum) = vDSP.indexOfMaximum(logits)
-    let total = vDSP.sum(vForce.exp(vDSP.add(-maximum, logits)))
-    return (Int32(index), -log(total))
 }

@@ -18,13 +18,13 @@ enum WhisperCoreAIError: LocalizedError {
         case .coreAIUnavailable:
             return "Whisper needs Core AI, which the iOS Simulator does not have. Use a device."
         case .modelNotBundled:
-            return "The Whisper large-v3 FP16 model is not bundled. Add whisper-large-v3_float16.aimodel to the app target."
+            return "The Whisper model is not bundled. Add whisper-large-v3-turbo.aimodel to the app target."
         case .vocabularyNotBundled:
             return "The Whisper vocabulary is not bundled. Add whisper-large-v3-vocab.json to the app target."
         case .invalidModel:
             return "The bundled Whisper model is invalid."
         case .missingOutput:
-            return "Whisper did not return logits."
+            return "Whisper did not return its result."
         case .unsupportedModelShape:
             return "The Whisper model has an unsupported input or output shape."
         }
@@ -56,96 +56,89 @@ actor WhisperCoreAIModel {
         }
     }
 
-    private let function: InferenceFunction
+    /// Runs once per segment.
+    private let encode: InferenceFunction
+    /// Runs once per token. Its state holds the earlier tokens' keys and values.
+    private let decode: InferenceFunction
+    private let emptyCache: NDArray
     private let tokenDecoder: WhisperTokenDecoder
 
     init(bundle: Bundle = .main) async throws {
-        guard let modelURL = bundle.url(
-            forResource: "whisper-large-v3_float16",
-            withExtension: "aimodel"
-        ) else {
+        guard let modelURL = bundle.url(forResource: "whisper-large-v3-turbo", withExtension: "aimodel") else {
             throw WhisperCoreAIError.modelNotBundled
         }
-        guard let vocabularyURL = bundle.url(
-            forResource: "whisper-large-v3-vocab",
-            withExtension: "json"
-        ) else {
+        guard let vocabularyURL = bundle.url(forResource: "whisper-large-v3-vocab", withExtension: "json") else {
             throw WhisperCoreAIError.vocabularyNotBundled
         }
         tokenDecoder = try WhisperTokenDecoder(vocabulary: Data(contentsOf: vocabularyURL))
 
-        // Prefer the GPU delegate for this exported asset. Its CPU/ANE
-        // specialization is unavailable on the target iPad architecture.
         let options = SpecializationOptions(preferredComputeUnitKind: .gpu)
         let model = try await AIModel(contentsOf: modelURL, options: options)
-        guard let loadedFunction = try model.loadFunction(named: "main") else {
+        guard let encode = try model.loadFunction(named: "encode"),
+              let decode = try model.loadFunction(named: "decode"),
+              case .ndArray(let cache)? = model.functionDescriptor(for: "decode")?.stateDescriptor(of: "key_cache") else {
             throw WhisperCoreAIError.invalidModel
         }
-        function = loadedFunction
+        self.encode = encode
+        self.decode = decode
+        emptyCache = NDArray(scalars: [Float16](repeating: 0, count: cache.shape.reduce(1, *)), shape: cache.shape)
     }
 
-    func transcribe(features: [Float], maxTokens: Int = 224) async throws -> WhisperResult {
-        guard features.count == WhisperFeatureExtractor.featureCount * WhisperFeatureExtractor.frameCount else {
+    func transcribe(features: [Float]) async throws -> WhisperResult {
+        let shape = [1, WhisperFeatureExtractor.featureCount, WhisperFeatureExtractor.frameCount]
+        guard features.count == shape.reduce(1, *) else {
             throw WhisperCoreAIError.unsupportedModelShape
         }
-
-        var featureArray = await NDArray(
-            shape: [1, WhisperFeatureExtractor.featureCount, WhisperFeatureExtractor.frameCount],
-            scalarType: .float16
-        )
-        var featureRawView = featureArray.mutableRawView()
-        var featureBytes = featureRawView.mutableBytes
-        for index in features.indices {
-            let bits = Float16(features[index]).bitPattern
-            featureBytes.storeBytes(of: bits, toByteOffset: index * 2, as: UInt16.self)
+        var encoded = try await encode.run(inputs: [
+            "input_features": NDArray(scalars: features.map { Float16($0) }, shape: shape)
+        ])
+        guard let crossKeys = encoded.remove("cross_keys")?.ndArray,
+              let crossValues = encoded.remove("cross_values")?.ndArray else {
+            throw WhisperCoreAIError.missingOutput
         }
 
         let prompt = WhisperTokens.englishPrompt
-        var decoderTokens = prompt
-        var logProbabilities: [Float] = []
+        let capacity = emptyCache.shape[3]
+        var keyCache = emptyCache
+        var valueCache = emptyCache
+        var tokens: [Int32] = []
+        var totalLogProbability: Float = 0
 
-        for _ in 0..<maxTokens {
-            let decoderInput = NDArray(
-                scalars: decoderTokens,
-                shape: [1, decoderTokens.count]
+        for position in 0..<capacity {
+            let token = position < prompt.count ? prompt[position] : tokens[position - prompt.count]
+            var states = InferenceFunction.MutableViews()
+            states.insert(&keyCache, for: "key_cache")
+            states.insert(&valueCache, for: "value_cache")
+            var outputs = try await decode.run(
+                inputs: [
+                    "token": NDArray(scalars: [token], shape: [1, 1]),
+                    "position": NDArray(scalars: [Int32(position)], shape: [1]),
+                    "cross_keys": crossKeys,
+                    "cross_values": crossValues
+                ],
+                states: states
             )
-            var outputs = try await function.run(inputs: [
-                "input_features": featureArray,
-                "decoder_input_ids": decoderInput
-            ])
-            guard let logitsValue = outputs.remove("logits"),
-                  let logits = logitsValue.ndArray else {
+            // Up to the last prompt token, this only fills the cache.
+            guard position >= prompt.count - 1 else { continue }
+            guard let nextToken = outputs.remove("next_token")?.ndArray,
+                  let logProbability = outputs.remove("log_probability")?.ndArray else {
                 throw WhisperCoreAIError.missingOutput
             }
-
-            let logitsRawView = logits.rawView()
-            let valueCount = logits.shape.reduce(1, *)
-            guard valueCount > 0 else {
-                throw WhisperCoreAIError.missingOutput
-            }
-
-            let vocabularySize = valueCount / decoderTokens.count
-            guard vocabularySize > 0 else {
-                throw WhisperCoreAIError.unsupportedModelShape
-            }
-
-            let lastRow = logitsRawView.withUnsafeBytes { pointer, _, _ in
-                (valueCount - vocabularySize..<valueCount).map { index in
-                    Float(Float16(bitPattern: pointer.loadUnaligned(fromByteOffset: index * 2, as: UInt16.self)))
-                }
-            }
-            let (token, logProbability) = mostLikelyToken(in: lastRow)
-            logProbabilities.append(logProbability)
-            decoderTokens.append(token)
-            if token == WhisperTokens.endOfText {
-                break
-            }
+            tokens.append(nextToken.first(as: Int32.self))
+            totalLogProbability += logProbability.first(as: Float.self)
+            if tokens.last == WhisperTokens.endOfText { break }
         }
-
         return WhisperResult(
-            text: tokenDecoder.decode(decoderTokens.dropFirst(prompt.count)),
-            meanLogProbability: logProbabilities.reduce(0, +) / Float(max(1, logProbabilities.count))
+            text: tokenDecoder.decode(tokens),
+            meanLogProbability: totalLogProbability / Float(tokens.count)
         )
+    }
+}
+
+@available(iOS 27.0, *)
+private extension NDArray {
+    nonisolated func first<Scalar: BitwiseCopyable>(as type: Scalar.Type) -> Scalar {
+        rawView().withUnsafeBytes { bytes, _, _ in bytes.loadUnaligned(as: type) }
     }
 }
 

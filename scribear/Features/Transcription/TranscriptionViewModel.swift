@@ -45,7 +45,7 @@ final class TranscriptionViewModel {
         switch selectedModel {
         case .appleSpeech:
             enqueue { await self.record(id: id, with: self.speechService) }
-        case .whisperLargeV3FP16:
+        case .whisperCoreAI:
             let options = recognitionOptions
             enqueue {
                 self.whisperService.options = options

@@ -3,7 +3,7 @@
 Scribear is an iOS transcription app with a SwiftUI interface and three speech-recognition backends:
 
 - Apple Speech for live system transcription.
-- Whisper large-v3 running through Apple's Core AI framework.
+- Whisper large-v3 turbo running through Apple's Core AI framework.
 - Whisper large-v3 turbo running through [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (Core ML).
 
 The recording screen includes live audio levels, selectable transcription models, adjustable waveform gain, and an in-app transcript history interface.
@@ -29,19 +29,15 @@ Apple Speech can run without a bundled Whisper model. The Core AI Whisper option
 
 The model is intentionally excluded from Git because the generated asset is several gigabytes.
 
-Install `uv`, then run:
+Install `uv`, then run this on a Mac with macOS 26 or later:
 
 ```sh
-./scripts/export_whisper_large_v3_bfloat16.sh
+uv run scripts/export_whisper_coreai.py --out Models/Whisper/whisper-large-v3-turbo.aimodel
 ```
 
-Despite the historical script filename, the current exporter creates an FP16 model. It clones Apple's `coreai-models` repository into `.model-build/`, downloads `openai/whisper-large-v3`, and writes the generated model beneath `Models/Whisper/`.
+Add the resulting `whisper-large-v3-turbo.aimodel` to the `scribear` target. The model has two functions: `encode` runs once per speech segment, and `decode` runs once per token with a cache of the earlier ones. `--bits 8` or `--bits 4` makes it smaller.
 
-Add the resulting model to the `scribear` target as:
-
-```text
-whisper-large-v3_float16.aimodel
-```
+On macOS 27, `benchmark/decode_coreai.py` runs the exported model on the Mac to check it.
 
 Generated models, build caches, downloaded datasets, benchmark results, and local configuration are ignored by Git.
 
