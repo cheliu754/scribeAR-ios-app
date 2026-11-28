@@ -38,6 +38,9 @@ uv run benchmark/decode.py --features benchmark_results/features/dev-streaming \
 uv run benchmark/score.py --manifest benchmark/manifests/dev.jsonl benchmark_results/dev-streaming.jsonl
 ```
 
+`benchmark/decode_coreai.py` takes the same features and runs the exported Core AI
+model instead of PyTorch. It needs macOS 27.
+
 `offline` decodes consecutive 30 s windows instead of the app's segments. Add
 `--baseline OTHER.jsonl` to `score.py` for a paired comparison. Condition names
 after the output directory limit the run to those conditions.
