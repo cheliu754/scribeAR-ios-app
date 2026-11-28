@@ -22,6 +22,17 @@ public struct SpeechSegmenter: Sendable {
         public var minimumDecibels: Float = -65
 
         public init() {}
+
+        /// The first version's values. They commit text sooner but miss quiet
+        /// speech in noise.
+        public static let quietRoom: Self = {
+            var configuration = Self()
+            configuration.pauseSeconds = 0.6
+            configuration.onsetSeconds = 0.09
+            configuration.leadInSeconds = 0.3
+            configuration.marginDecibels = 9
+            return configuration
+        }()
     }
 
     private static let frameLength = 480  // 30 ms

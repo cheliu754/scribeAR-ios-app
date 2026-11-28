@@ -29,9 +29,9 @@ func offlineSegments(_ url: URL) throws -> [[Float]] {
 }
 
 /// The segments the app would commit while recording the same audio.
-func streamingSegments(_ url: URL) throws -> [[Float]] {
+func streamingSegments(_ url: URL, options: RecognitionOptions) throws -> [[Float]] {
     let ingest = SpeechAudioIngest()
-    var segmenter = SpeechSegmenter()
+    var segmenter = SpeechSegmenter(configuration: options.segmentation)
     var segments: [[Float]] = []
     let replay = try AudioFileReplay(url: url)
     while let buffer = try replay.next() {
@@ -40,13 +40,22 @@ func streamingSegments(_ url: URL) throws -> [[Float]] {
     }
     segments += segmenter.append(try ingest.finish())
     if let last = segmenter.finish() { segments.append(last) }
-    return segments
+    return segments.map(options.prepare)
 }
 
-let modes = ["offline": offlineSegments, "streaming": streamingSegments]
+var quietRoom = RecognitionOptions()
+quietRoom.noiseRobustSegmentation = false
+var denoised = RecognitionOptions()
+denoised.noiseReduction = true
+let modes: [String: (URL) throws -> [[Float]]] = [
+    "offline": offlineSegments,
+    "streaming": { try streamingSegments($0, options: .init()) },
+    "streaming-quiet-room": { try streamingSegments($0, options: quietRoom) },
+    "streaming-denoised": { try streamingSegments($0, options: denoised) },
+]
 let arguments = CommandLine.arguments
 guard arguments.count >= 5, let segments = modes[arguments[1]] else {
-    print("usage: scribear-bench offline|streaming MANIFEST ROOT OUTPUT_DIR [CONDITION ...]")
+    print("usage: scribear-bench offline|streaming|streaming-quiet-room|streaming-denoised MANIFEST ROOT OUTPUT_DIR [CONDITION ...]")
     exit(2)
 }
 let root = URL(fileURLWithPath: arguments[3])
