@@ -22,6 +22,11 @@ enum TranscriptionModel: String, CaseIterable, Identifiable, Sendable {
         self == .whisperLargeV3FP16
     }
 
+    /// Only this backend runs the app's own segmentation and Whisper front end.
+    var supportsRecognitionOptions: Bool {
+        self == .whisperLargeV3FP16
+    }
+
     /// WhisperKit captures the microphone itself, so the app's input gain
     /// stage is not in its audio path.
     var supportsInputGain: Bool {

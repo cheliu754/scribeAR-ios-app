@@ -5,6 +5,7 @@
 //  Purpose: Owns the user interface for starting and viewing a live transcription.
 //
 
+import ScribearCore
 import SwiftUI
 
 struct TranscriptionView: View {
@@ -63,6 +64,11 @@ struct TranscriptionView: View {
             VStack(spacing: 10) {
                 TranscriptionModelPicker(selection: $viewModel.selectedModel)
                     .disabled(viewModel.isRecording)
+
+                if viewModel.selectedModel.supportsRecognitionOptions {
+                    RecognitionOptionsMenu(options: $viewModel.recognitionOptions)
+                        .disabled(viewModel.isRecording)
+                }
 
                 AudioGainControl(gain: $viewModel.inputGain)
                     .onChange(of: viewModel.inputGain) { _, newValue in
@@ -142,6 +148,25 @@ private struct TranscriptionModelPicker: View {
         .padding(.vertical, 8)
         .glassEffect(.regular, in: .rect(cornerRadius: 16))
         .accessibilityLabel("Transcription model")
+    }
+}
+
+private struct RecognitionOptionsMenu: View {
+    @Binding var options: RecognitionOptions
+
+    var body: some View {
+        Menu {
+            Toggle("Noise-robust segmentation", isOn: $options.noiseRobustSegmentation)
+            Toggle("Noise reduction", isOn: $options.noiseReduction)
+            Toggle("Drop unlikely text", isOn: $options.rejectsUnlikelyText)
+        } label: {
+            Label("Speech processing", systemImage: "slider.horizontal.3")
+        }
+        .menuActionDismissBehavior(.disabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
     }
 }
 

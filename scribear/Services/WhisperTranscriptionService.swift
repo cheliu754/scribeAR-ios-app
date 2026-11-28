@@ -3,6 +3,8 @@ import ScribearCore
 
 @MainActor
 final class WhisperTranscriptionService: LiveRecognizer {
+    /// Applies from the next `start`.
+    var options = RecognitionOptions()
     private var transcriber: StreamingTranscriber?
     private var onUpdate: (@MainActor (TranscriptUpdate) -> Void)?
     private var onError: (@MainActor (any Error) -> Void)?
@@ -15,8 +17,9 @@ final class WhisperTranscriptionService: LiveRecognizer {
         let extractor = try WhisperFeatureExtractor()
         self.onUpdate = onUpdate
         self.onError = onError
-        transcriber = StreamingTranscriber { samples in
-            try await model.transcribe(features: extractor.features(from: samples))
+        transcriber = StreamingTranscriber(configuration: options.segmentation) { [options] segment in
+            let result = try await model.transcribe(features: extractor.features(from: options.prepare(segment)))
+            return options.filter(result.text, meanLogProbability: result.meanLogProbability)
         }
     }
 

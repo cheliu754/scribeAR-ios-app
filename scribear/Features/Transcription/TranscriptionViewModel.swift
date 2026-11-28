@@ -26,6 +26,7 @@ final class TranscriptionViewModel {
     var audioLevels: [CGFloat] = []
     var inputGain = 1.0
     var selectedModel: TranscriptionModel = .appleSpeech
+    var recognitionOptions = RecognitionOptions()
     var errorMessage: String?
     var statusMessage: String?
 
@@ -45,7 +46,11 @@ final class TranscriptionViewModel {
         case .appleSpeech:
             enqueue { await self.record(id: id, with: self.speechService) }
         case .whisperLargeV3FP16:
-            enqueue { await self.record(id: id, with: self.whisperService) }
+            let options = recognitionOptions
+            enqueue {
+                self.whisperService.options = options
+                await self.record(id: id, with: self.whisperService)
+            }
         case .whisperKitLargeV3Turbo:
             if !whisperKitService.isModelLoaded {
                 statusMessage = "Preparing the WhisperKit model. The first run downloads about 626 MB and can take several minutes."

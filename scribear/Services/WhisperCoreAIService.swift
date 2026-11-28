@@ -31,6 +31,12 @@ enum WhisperCoreAIError: LocalizedError {
     }
 }
 
+struct WhisperResult: Sendable {
+    let text: String
+    /// Over the written tokens, including the one that ends the text.
+    let meanLogProbability: Float
+}
+
 #if canImport(CoreAI)
 
 @available(iOS 27.0, *)
@@ -78,7 +84,7 @@ actor WhisperCoreAIModel {
         function = loadedFunction
     }
 
-    func transcribe(features: [Float], maxTokens: Int = 224) async throws -> String {
+    func transcribe(features: [Float], maxTokens: Int = 224) async throws -> WhisperResult {
         guard features.count == WhisperFeatureExtractor.featureCount * WhisperFeatureExtractor.frameCount else {
             throw WhisperCoreAIError.unsupportedModelShape
         }
@@ -96,6 +102,7 @@ actor WhisperCoreAIModel {
 
         let prompt = WhisperTokens.englishPrompt
         var decoderTokens = prompt
+        var logProbabilities: [Float] = []
 
         for _ in 0..<maxTokens {
             let decoderInput = NDArray(
@@ -122,31 +129,23 @@ actor WhisperCoreAIModel {
                 throw WhisperCoreAIError.unsupportedModelShape
             }
 
-            let lastRowStart = valueCount - vocabularySize
-            var bestToken = 0
-            var bestValue = -Float.infinity
-            for index in 0..<vocabularySize {
-                let value = logitsRawView.withUnsafeBytes { pointer, _, _ in
-                    let bits = pointer.loadUnaligned(
-                        fromByteOffset: (lastRowStart + index) * 2,
-                        as: UInt16.self
-                    )
-                    return Float(Float16(bitPattern: bits))
-                }
-                if value > bestValue {
-                    bestValue = value
-                    bestToken = index
+            let lastRow = logitsRawView.withUnsafeBytes { pointer, _, _ in
+                (valueCount - vocabularySize..<valueCount).map { index in
+                    Float(Float16(bitPattern: pointer.loadUnaligned(fromByteOffset: index * 2, as: UInt16.self)))
                 }
             }
-
-            let token = Int32(bestToken)
+            let (token, logProbability) = mostLikelyToken(in: lastRow)
+            logProbabilities.append(logProbability)
             decoderTokens.append(token)
             if token == WhisperTokens.endOfText {
                 break
             }
         }
 
-        return tokenDecoder.decode(decoderTokens.dropFirst(prompt.count))
+        return WhisperResult(
+            text: tokenDecoder.decode(decoderTokens.dropFirst(prompt.count)),
+            meanLogProbability: logProbabilities.reduce(0, +) / Float(max(1, logProbabilities.count))
+        )
     }
 }
 
@@ -159,7 +158,7 @@ actor WhisperCoreAIModel {
         throw WhisperCoreAIError.coreAIUnavailable
     }
 
-    func transcribe(features: [Float]) async throws -> String {
+    func transcribe(features: [Float]) async throws -> WhisperResult {
         throw WhisperCoreAIError.coreAIUnavailable
     }
 }

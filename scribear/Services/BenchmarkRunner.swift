@@ -135,7 +135,7 @@ enum BenchmarkRunner {
             let began = clock.now
             let features = extractor.features(from: window)
             let extracted = clock.now
-            texts.append(try await model.transcribe(features: features))
+            texts.append(try await model.transcribe(features: features).text)
             row.feature_seconds += (extracted - began).seconds
             row.decode_seconds += (clock.now - extracted).seconds
         }
