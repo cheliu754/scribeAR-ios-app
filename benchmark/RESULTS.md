@@ -4,7 +4,8 @@ Measured 2026-12-17 on the `dev` set. The `test` set has not been used.
 
 - **On an Apple M2 Max with PyTorch, not on an iPad.** The app's Swift
   front end made the features and `openai/whisper-large-v3` (float16, greedy)
-  decoded them. Nothing here says how fast the app runs.
+  decoded them, except in the Core AI section. Nothing here says how fast the
+  app runs on a device.
 - Each short condition has 60 files and 1,306 words; each long one has 4 files
   and 1,567 words. Differences below about one point are mostly noise.
 - Speech is read LibriSpeech with added room responses and noise, not a
@@ -56,7 +57,8 @@ Without segmentation, against the same audio unprocessed:
 
 DeepFilterNet3 is significantly worse in all three noisy conditions. The Wiener
 filter is significantly worse at 10 dB and makes no reliable difference at 5 and
-0 dB. The app therefore does no noise reduction.
+0 dB. The app therefore offers the Wiener filter as an option that is off by
+default.
 
 ## large-v3 or large-v3-turbo
 
@@ -80,12 +82,29 @@ Same features and settings as "New":
 - Whisper's usual limits (reject a segment when its mean log probability is
   below -1 or its text compresses more than 2.4 times) would catch all three of
   those segments. They would also reject 2 of turbo's 189 speech segments and
-  none of large-v3's. The app does not apply these limits yet.
+  none of large-v3's. The app applies these limits by default.
 - Turbo's no-speech probability is about 1e-10 even on pure noise, so it cannot
   be used to detect silence.
 
+## Turbo in Core AI
+
+Measured 2026-12-18 on macOS 27.3 with the exported model
+(`benchmark/decode_coreai.py`), on the same features.
+
+| Runtime | `t2_snr05` | `t2_snr00` | `t2_long_snr10` | `noise_only` (words invented) |
+|---|---|---|---|---|
+| PyTorch, float16 | 5.36% | 11.33% | 2.55% | 132 |
+| Core AI, float16 | 5.51% | 11.26% | 2.49% | 132 |
+| Core AI, float16, with the text limits above | 5.51% | 11.33% | 2.49% | 5 |
+| Core AI, 8-bit weights | 5.36% | 11.56% | 2.62% | 122 |
+| Core AI, 4-bit weights | 11.10% | 20.29% | not run | not run |
+
+- 128 of 134 transcripts are the same in Core AI and PyTorch at float16.
+- At float16, `encode` takes about 250 ms per segment and `decode` 3 to 4 ms per
+  token on the M2 Max. The 8-bit model has not been timed on an idle machine.
+
 ## Not measured
 
-- Anything on an iPad: speed, memory, heat, the Core AI runtime, Apple Speech.
+- Anything on an iPad: speed, memory, heat, Core AI, Apple Speech.
 - Delay between speech and text.
 - Real classrooms, distant microphones, accents, overlapping speakers.
