@@ -51,7 +51,7 @@ WhisperKit records the microphone and manages the audio session itself, so the w
 
 ## Running the benchmark
 
-The benchmark compares the recognition backends on clean, reverberant and noisy speech. It runs on a connected device or, for the Whisper front end, on a Mac. See [benchmark/README.md](benchmark/README.md).
+The benchmark compares the recognition backends on clean, reverberant and noisy speech. It runs on a connected device or, for the Whisper front end, on a Mac. See [benchmark/README.md](benchmark/README.md). [experiments/README.md](experiments/README.md) summarizes what was fixed, what was tried and what it gained.
 
 ## Running the tests
 
@@ -73,6 +73,7 @@ scribear/
 
 Packages/ScribearCore/        Resampling, Whisper features and tokens, segmentation, and their tests
 benchmark/                    Evaluation data preparation, device runs, and scoring
+experiments/                  Summary of the experiments with data and charts
 scripts/                      Model export tooling
 benchmark_assets/             Local benchmark workspace (generated files ignored)
 ```

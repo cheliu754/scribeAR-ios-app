@@ -1,0 +1,4 @@
+variant,size_mb
+"turbo, Core AI FP16",1618
+"turbo, Core AI INT8",811
+"turbo, Core AI INT4",457
