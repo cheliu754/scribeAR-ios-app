@@ -27,15 +27,17 @@ Apple Speech can run without a bundled Whisper model. The Core AI Whisper option
 
 ## Exporting the Whisper model
 
-The model is intentionally excluded from Git because the generated asset is several gigabytes.
+The model is intentionally excluded from Git because it takes 0.8 to 1.6 GB.
 
 Install `uv`, then run this on a Mac with macOS 26 or later:
 
 ```sh
-uv run scripts/export_whisper_coreai.py --out Models/Whisper/whisper-large-v3-turbo.aimodel
+uv run scripts/export_whisper_coreai.py --bits 8 --out scribear/whisper-large-v3-turbo.aimodel
 ```
 
-Add the resulting `whisper-large-v3-turbo.aimodel` to the `scribear` target. The model has two functions: `encode` runs once per speech segment, and `decode` runs once per token with a cache of the earlier ones. `--bits 8` or `--bits 4` makes it smaller.
+Xcode adds everything in `scribear/` to the app, so the model needs no further setup. Building with it requires Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`).
+
+The model has two functions: `encode` runs once per speech segment, and `decode` runs once per token with a cache of the earlier ones. `--bits 8` halves its size without a measurable loss of accuracy; leave it out for 16-bit weights.
 
 On macOS 27, `benchmark/decode_coreai.py` runs the exported model on the Mac to check it.
 
