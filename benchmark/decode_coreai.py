@@ -41,9 +41,10 @@ class Whisper:
         self.encode_seconds, self.step_seconds = [], []
         return self
 
-    async def transcribe(self, features, max_tokens):
+    async def transcribe(self, features, max_tokens, encode_every_token=False):
         began = time.perf_counter()
-        cross = await self.encode({"input_features": NDArray(features[None].astype(np.float16))})
+        inputs = {"input_features": NDArray(features[None].astype(np.float16))}
+        cross = await self.encode(inputs)
         layers, _, heads, _, size = cross["cross_keys"].shape
         cache = np.zeros((layers, 1, heads, len(PROMPT) + max_tokens, size), np.float16)
         state = {"key_cache": NDArray(cache), "value_cache": NDArray(cache.copy())}
@@ -52,6 +53,8 @@ class Whisper:
         tokens, log_probabilities, token = [], [], None
         for position in range(len(PROMPT) + max_tokens - 1):
             began = time.perf_counter()
+            if encode_every_token and position >= len(PROMPT) - 1:
+                cross = await self.encode(inputs)
             token = PROMPT[position] if position < len(PROMPT) else token
             out = await self.decode({"token": NDArray(np.array([[token]], np.int32)),
                                      "position": NDArray(np.array([position], np.int32)), **cross}, state)
@@ -73,14 +76,14 @@ async def run(args):
     print(f"load {time.perf_counter() - began:.1f} s")
 
     rows = [json.loads(line) for line in open(args.features / "index.jsonl")]
-    rows = [row for row in rows if not args.only or row["id"].split("/")[0] in args.only]
+    rows = [row for row in rows if not args.only or row["id"].split("/")[0] in args.only][:args.limit]
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "w") as out:
         for row in rows:
             began, segments = time.perf_counter(), []
             for name in row["segments"]:
                 features = np.fromfile(args.features / name, "<f4").reshape(128, 3000)
-                tokens, confidence = await whisper.transcribe(features, 224)
+                tokens, confidence = await whisper.transcribe(features, 224, args.encode_every_token)
                 text = tokenizer.decode([t for t in tokens if t < EOT]).strip()
                 segments.append({"text": text, "log_probability": round(confidence, 3), "tokens": len(tokens)})
             out.write(json.dumps({"id": row["id"], "text": " ".join(s["text"] for s in segments if s["text"]),
@@ -99,6 +102,10 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--unit", choices=["cpu", "gpu", "neural_engine"], default="gpu")
     parser.add_argument("--only", nargs="*", help="conditions to decode; default all")
+    parser.add_argument("--limit", type=int, help="decode only the first files")
+    parser.add_argument("--encode-every-token", action="store_true",
+                        help="run the encoder again for every token, as the original app's model did; "
+                             "that model also had no decoder cache, so it was slower still")
     asyncio.run(run(parser.parse_args()))
 
 
