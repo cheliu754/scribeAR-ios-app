@@ -89,12 +89,20 @@ class Decode(torch.nn.Module):
 
 
 def quantize(module, inputs, bits):
-    """Stores the weights in 8 bits per channel or 4 bits per block of 32."""
-    from coreai_opt.quantization import ExecutionMode, Quantizer, QuantizerConfig
+    """Stores the weights in 8 or 4 bits, with one scale per block of 32.
 
-    presets = QuantizerConfig.presets
-    config = (presets.w8(execution_mode=ExecutionMode.EAGER) if bits == 8
-              else presets.w4_per_block(block_size=32, execution_mode=ExecutionMode.EAGER))
+    On an M2 Max, 8 bits with one scale per channel made each token take twice as
+    long; per block, it is as fast as 16 bits.
+    """
+    from coreai_opt.quantization import ExecutionMode, Quantizer, QuantizerConfig
+    from coreai_opt.quantization.config.quantization_config import ModuleQuantizerConfig
+    from coreai_opt.quantization.spec import PerBlockGranularity, QuantizationScheme, QuantizationSpec
+
+    weight = QuantizationSpec(dtype=torch.int8 if bits == 8 else torch.int4, qscheme=QuantizationScheme.SYMMETRIC,
+                              granularity=PerBlockGranularity(axis=None, block_size=32))
+    config = QuantizerConfig(
+        global_config=ModuleQuantizerConfig(op_input_spec=None, op_output_spec=None, op_state_spec={"weight": weight}),
+        execution_mode=ExecutionMode.EAGER)
     quantizer = Quantizer(module, config)
     return quantizer.finalize(quantizer.prepare(inputs))
 
