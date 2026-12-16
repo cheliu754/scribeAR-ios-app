@@ -123,20 +123,47 @@ right.set_title("Recordings of about 2.5 minutes", loc="left", fontsize=11, colo
 save(figure, "4_large_vs_turbo", "The smaller turbo model is almost as accurate as large-v3",
      "Word error rate by noise level, new segmentation", left.get_legend_handles_labels())
 
-# 5. Smaller weights
-series = [("turbo, Core AI FP16", "16-bit", BLUE), ("turbo, Core AI INT8", "8-bit", ORANGE),
-          ("turbo, Core AI INT4", "4-bit", AQUA)]
-sizes = {row["variant"]: float(row["size_mb"]) for row in csv.DictReader(open(HERE / "data/models.csv"))}
-figure, (left, right) = plt.subplots(1, 2, figsize=(10.5, 4.6), width_ratios=[1, 1.3])
-for x, (variant, label, color) in enumerate(series):
-    left.bar(x, sizes[variant], 0.45, color=color)
-    left.annotate(f"{sizes[variant]:,.0f}", (x, sizes[variant]), (0, 3), textcoords="offset points", ha="center")
-left.set_xticks(range(3), [label for _, label, _ in series])
-left.set_ylim(0, 1800)
-left.yaxis.set_major_formatter("{x:,.0f}")
-style(left)
-columns(right, "runtime", series, [("t2_snr05", "5 dB"), ("t2_snr00", "0 dB")])
-left.set_title("Model size (MB)", loc="left", fontsize=11, color=INK)
-right.set_title("Word error rate in noise", loc="left", fontsize=11, color=INK)
-save(figure, "5_quantization", "8-bit weights halve the model without a measurable loss; 4-bit doubles the errors",
-     "large-v3-turbo running in Core AI on a Mac", right.get_legend_handles_labels())
+# 5. Weight formats
+weights = list(csv.DictReader(open(HERE / "data/weights.csv")))
+weights = [row for row in weights if row["seconds_for_60_files"]]
+chosen = "8-bit per block"
+panels = [("Size (MB)", lambda row: float(row["size_mb"]), "{:,.0f}"),
+          ("Word error rate, 5 dB", lambda row: wer["weights", row["variant"], "t2_snr05"], "{:.1f}%"),
+          ("Word error rate, 0 dB", lambda row: wer["weights", row["variant"], "t2_snr00"], "{:.1f}%"),
+          ("Seconds for 60 files", lambda row: float(row["seconds_for_60_files"]), "{:.1f}"),
+          ("Process memory (GB)", lambda row: float(row["resident_gb"]), "{:.1f}")]
+figure, axes = plt.subplots(1, len(panels), figsize=(13, 4.4), sharey=True)
+names = [row["variant"] for row in weights][::-1]
+for ax, (title, value, label) in zip(axes, panels):
+    values = [value(row) for row in weights][::-1]
+    ax.barh(names, values, height=0.55, color=[BLUE if name == chosen else "#a9c9ef" for name in names])
+    for y, v in enumerate(values):
+        ax.annotate(label.format(v), (v, y), (4, 0), textcoords="offset points", va="center", fontsize=10)
+    ax.set_xlim(0, max(values) * 1.3)
+    ax.set_xticks([])
+    ax.spines[["top", "right", "bottom"]].set_visible(False)
+    ax.tick_params(length=0, labelcolor=INK)
+    ax.set_title(title, loc="left", fontsize=11, color=INK)
+save(figure, "5_quantization", "8 bits per block keeps accuracy at about half the size; no 4-bit format kept accuracy",
+     "large-v3-turbo in Core AI on an M2 Max, 60 files per condition. The app uses the dark blue one: "
+     "6-bit k-means is smaller, but its process held as much memory as 16-bit.")
+
+# 6. Model layout
+layout = list(csv.DictReader(open(HERE / "data/layout.csv")))
+figure, ax = plt.subplots(figsize=(9, 2.8))
+labels = [row["layout"] for row in layout][::-1]
+seconds = [float(row["seconds"]) for row in layout][::-1]
+ax.barh(labels, seconds, height=0.45, color=[BLUE, "#a9c9ef"])
+for y, v in enumerate(seconds):
+    ax.annotate(f"{v:.1f} s", (v, y), (5, 0), textcoords="offset points", va="center")
+audio = float(layout[0]["audio_seconds"])
+ax.axvline(audio, color=MUTED, linewidth=1, linestyle=(0, (3, 3)))
+ax.annotate(f"length of the audio, {audio:.1f} s", (audio, 1.42), ha="right", va="center", color=MUTED, fontsize=10,
+            xytext=(-10, 0), textcoords="offset points")
+ax.set_xlim(0, audio * 1.1)
+ax.set_ylim(-0.5, 1.6)
+ax.xaxis.set_major_formatter("{x:.0f} s")
+ax.tick_params(axis="y", labelcolor=INK)
+style(ax, "x")
+save(figure, "6_model_layout", "Encoding each segment once made transcription about 16 times faster",
+     "Time to transcribe 10 noisy recordings, turbo 16-bit in Core AI on an M2 Max. The original also had no decoder cache.")

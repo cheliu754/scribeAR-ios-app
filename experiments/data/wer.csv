@@ -90,6 +90,32 @@ runtime,"turbo, Core AI INT8",t2_long_snr10,4,1567,2.616,1.958,3.567,30,4,7
 runtime,"turbo, Core AI INT8",noise_only,10,0,,,,0,0,122
 runtime,"turbo, Core AI INT4",t2_snr05,60,1306,11.103,6.985,15.826,107,16,22
 runtime,"turbo, Core AI INT4",t2_snr00,60,1306,20.291,13.011,28.645,143,98,24
+weights,16-bit,t2_snr05,60,1306,5.513,3.835,7.251,51,10,11
+weights,16-bit,t2_snr00,60,1306,11.256,7.626,15.164,113,15,19
+weights,16-bit,t2_long_snr10,4,1567,2.489,1.912,3.297,29,4,6
+weights,16-bit,noise_only,10,0,,,,0,0,132
+weights,8-bit per channel,t2_snr05,60,1306,5.360,3.709,7.170,49,9,12
+weights,8-bit per channel,t2_snr00,60,1306,11.562,7.788,15.666,113,19,19
+weights,8-bit per channel,t2_long_snr10,4,1567,2.616,1.958,3.567,30,4,7
+weights,8-bit per channel,noise_only,10,0,,,,0,0,122
+weights,8-bit per block,t2_snr05,60,1306,5.360,3.691,7.190,50,10,10
+weights,8-bit per block,t2_snr00,60,1306,11.485,7.664,15.648,111,20,19
+weights,8-bit per block,t2_long_snr10,4,1567,2.680,1.958,3.769,31,5,6
+weights,8-bit per block,noise_only,10,0,,,,0,0,132
+weights,6-bit k-means,t2_snr05,60,1306,4.900,3.443,6.395,46,9,9
+weights,6-bit k-means,t2_snr00,60,1306,11.562,7.891,15.547,110,20,21
+weights,6-bit k-means,t2_long_snr10,4,1567,2.680,2.097,3.503,31,4,7
+weights,6-bit k-means,noise_only,10,0,,,,0,0,132
+weights,4-bit k-means,t2_snr05,60,1306,9.342,5.810,13.231,87,17,18
+weights,4-bit k-means,t2_snr00,60,1306,18.224,11.628,25.821,139,67,32
+weights,4-bit k-means,t2_long_snr10,4,1567,3.957,3.085,5.182,47,6,9
+weights,4-bit k-means,noise_only,10,0,,,,0,0,22
+weights,4-bit per block,t2_snr05,60,1306,11.103,6.985,15.826,107,16,22
+weights,4-bit per block,t2_snr00,60,1306,20.291,13.011,28.645,143,98,24
+weights,"4-bit encoder, 8-bit decoder",t2_snr05,60,1306,11.409,6.474,17.840,84,45,20
+weights,"4-bit encoder, 8-bit decoder",t2_snr00,60,1306,20.214,13.012,28.593,145,94,25
+weights,"4-bit encoder, 8-bit decoder",t2_long_snr10,4,1567,4.340,3.122,6.778,51,6,11
+weights,"4-bit encoder, 8-bit decoder",noise_only,10,0,,,,0,0,12
 text filter,off,t2_snr05,60,1306,5.513,3.835,7.251,51,10,11
 text filter,off,t2_snr00,60,1306,11.256,7.626,15.164,113,15,19
 text filter,off,t2_long_snr10,4,1567,2.489,1.912,3.297,29,4,6

@@ -96,12 +96,29 @@ Measured 2026-12-18 on macOS 27.3 with the exported model
 | PyTorch, float16 | 5.36% | 11.33% | 2.55% | 132 |
 | Core AI, float16 | 5.51% | 11.26% | 2.49% | 132 |
 | Core AI, float16, with the text limits above | 5.51% | 11.33% | 2.49% | 5 |
-| Core AI, 8-bit weights | 5.36% | 11.56% | 2.62% | 122 |
-| Core AI, 4-bit weights | 11.10% | 20.29% | not run | not run |
+| Core AI, 8 bits per channel | 5.36% | 11.56% | 2.62% | 122 |
+| Core AI, 8 bits per block of 32 (the app's) | 5.36% | 11.49% | 2.68% | 132 |
+| Core AI, 6-bit k-means | 4.90% | 11.56% | 2.68% | 132 |
+| Core AI, 4-bit k-means | 9.34% | 18.22% | 3.96% | 22 |
+| Core AI, 4 bits per block of 32 | 11.10% | 20.29% | not run | not run |
+| Core AI, encoder 4 bits per block, decoder 8 bits per channel | 11.41% | 20.21% | 4.34% | 12 |
 
 - 128 of 134 transcripts are the same in Core AI and PyTorch at float16.
-- At float16, `encode` takes about 250 ms per segment and `decode` 3 to 4 ms per
-  token on the M2 Max. The 8-bit model has not been timed on an idle machine.
+- Times on the M2 Max for the 60 `t2_snr05` files, run one at a time on an idle
+  machine:
+
+| Weights | Size | `encode` per segment | `decode` per token | Transcription |
+|---|---|---|---|---|
+| 16 bits | 1,618 MB | 253 ms | 3.3 ms | 23.7 s |
+| 8 bits per channel | 811 MB | 388 ms | 7.0 ms | 39.4 s |
+| 8 bits per block | 861 MB | 295 ms | 2.9 ms | 25.6 s |
+| 6-bit k-means | 697 MB | 251 ms | 3.4 ms | 23.5 s |
+| 4-bit k-means | 510 MB | 281 ms | 3.9 ms | 26.6 s |
+| 4 bits per block | 457 MB | 300 ms | 3.2 ms | 26.4 s |
+
+- Running the encoder again for every token, as the original model did, took
+  65.8 s for 10 of those files instead of 4.2 s, with the same text. The original
+  also ran the decoder without a cache, so it was slower still.
 
 ## Not measured
 

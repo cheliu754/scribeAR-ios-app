@@ -31,6 +31,13 @@ RUNS = [
     ("runtime", "turbo, Core AI FP16", ["coreai-turbo-fp16"]),
     ("runtime", "turbo, Core AI INT8", ["coreai-turbo-int8"]),
     ("runtime", "turbo, Core AI INT4", ["coreai-turbo-int4"]),
+    ("weights", "16-bit", ["coreai-turbo-fp16"]),
+    ("weights", "8-bit per channel", ["coreai-turbo-int8"]),
+    ("weights", "8-bit per block", ["coreai-turbo-int8-block"]),
+    ("weights", "6-bit k-means", ["coreai-turbo-palette6"]),
+    ("weights", "4-bit k-means", ["coreai-turbo-palette4"]),
+    ("weights", "4-bit per block", ["coreai-turbo-int4"]),
+    ("weights", "4-bit encoder, 8-bit decoder", ["coreai-turbo-enc4-dec8"]),
     ("text filter", "off", ["coreai-turbo-fp16"]),
     ("text filter", "on", ["coreai-turbo-fp16"]),
 ]

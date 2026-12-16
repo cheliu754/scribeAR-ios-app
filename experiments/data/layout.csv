@@ -1,0 +1,3 @@
+layout,seconds,audio_seconds,files
+"Encoder once per token, as in the original",65.8,84.6,10
+"Encoder once per segment, decoder cache",4.2,84.6,10

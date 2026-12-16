@@ -1,0 +1,8 @@
+variant,size_mb,encode_ms,token_ms,seconds_for_60_files,resident_gb
+16-bit,1618,252.6,3.3,23.7,3.86
+8-bit per channel,811,387.7,7.0,39.4,1.99
+8-bit per block,861,294.6,2.9,25.6,2.09
+6-bit k-means,697,251.3,3.4,23.5,3.86
+4-bit k-means,510,280.6,3.9,26.6,1.64
+4-bit per block,457,299.6,3.2,26.4,1.27
+"4-bit encoder, 8-bit decoder",526,,,,
