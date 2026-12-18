@@ -12,6 +12,8 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    /// On iPhone the two panes collapse into one; start on the recording screen.
+    @State private var compactColumn: NavigationSplitViewColumn = .detail
 
     private let chatHistory = [
         "Team standup — Today",
@@ -21,7 +23,7 @@ struct ContentView: View {
     ]
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
             historyPane
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
         } detail: {
