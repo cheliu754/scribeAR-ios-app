@@ -59,6 +59,8 @@ struct TranscriptionView: View {
             )
 
             transcriptionOutput
+                // Ends above the controls, so the newest line is never hidden under them.
+                .containerRelativeFrame(.vertical, alignment: .top) { height, _ in height * 0.42 }
                 .allowsHitTesting(false)
 
             VStack(spacing: 10) {
@@ -95,10 +97,14 @@ struct TranscriptionView: View {
                       !transcript.text.isEmpty {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        Text(transcript.text)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                            .id("transcript-bottom")
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(transcript.text)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                            Color.clear
+                                .frame(height: 1)
+                                .id("transcript-bottom")
+                        }
                     }
                     .onAppear {
                         proxy.scrollTo("transcript-bottom", anchor: .bottom)
