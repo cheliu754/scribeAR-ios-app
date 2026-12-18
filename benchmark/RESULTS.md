@@ -4,8 +4,8 @@ Measured 2026-12-17 on the `dev` set. The `test` set has not been used.
 
 - **On an Apple M2 Max with PyTorch, not on an iPad.** The app's Swift
   front end made the features and `openai/whisper-large-v3` (float16, greedy)
-  decoded them, except in the Core AI section. Nothing here says how fast the
-  app runs on a device.
+  decoded them, except in the Core AI section. A short iPhone check is in
+  [experiments/README.md](../experiments/README.md#on-an-iphone).
 - Each short condition has 60 files and 1,306 words; each long one has 4 files
   and 1,567 words. Differences below about one point are mostly noise.
 - Speech is read LibriSpeech with added room responses and noise, not a
@@ -116,12 +116,13 @@ Measured 2026-12-18 on macOS 27.3 with the exported model
 | 4-bit k-means | 510 MB | 281 ms | 3.9 ms | 26.6 s |
 | 4 bits per block | 457 MB | 300 ms | 3.2 ms | 26.4 s |
 
-- Running the encoder again for every token, as the original model did, took
+- Running turbo's encoder again for every token, as the original layout did, took
   65.8 s for 10 of those files instead of 4.2 s, with the same text. The original
-  also ran the decoder without a cache, so it was slower still.
+  also ran the decoder without a cache, and on large-v3, so it was slower still.
 
 ## Not measured
 
-- Anything on an iPad: speed, memory, heat, Core AI, Apple Speech.
+- Anything on an iPad, and on an iPhone more than three short recordings: speed
+  on long speech, memory, heat, Apple Speech.
 - Delay between speech and text.
 - Real classrooms, distant microphones, accents, overlapping speakers.

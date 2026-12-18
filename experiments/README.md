@@ -6,8 +6,8 @@
 
 **Read the numbers with these limits in mind.**
 
-- Everything was measured on a Mac (M2 Max), **not on an iPad or iPhone**. The
-  app builds for iOS 27 devices but has not been run on one since these changes.
+- Accuracy and speed were measured on a Mac (M2 Max). On an iPhone only a short
+  check with three recordings was run; see [On an iPhone](#on-an-iphone).
 - The speech is read English (LibriSpeech) with added room echo and noise, not a
   real classroom.
 - WER is the word error rate; lower is better. Short conditions have 60 files and
@@ -46,16 +46,26 @@ one, but it never ran.
 
 ### Cutting the audio into segments: works
 
-Whisper takes at most 30 s at a time, so live audio has to be cut. The first
-version of the new segmenter discarded quiet speech in noise. Lowering its
-threshold and keeping more audio around each segment fixed that.
+Whisper takes at most 30 s at a time, so live audio has to be cut. The original
+app had no segmenter: every 3 s it transcribed the recent audio again and joined
+the results by matching their text, a method written for Apple Speech. It never
+produced text (part 1), so it has no WER here.
+
+The new segmenter cuts at pauses, so each segment is transcribed once. Its first
+version needed speech to be 9 dB above the noise floor and discarded quiet speech
+in noise. A 4 dB margin and more audio kept around each segment fixed that.
 
 ![Word error rate by segmentation](figures/2_segmentation.png)
 
-- At 0 dB, WER fell from 44.0% to 10.9%; at 5 dB, from 19.1% to 5.6%.
-- On long recordings, cutting at pauses gives 1.7%, against 10.0% when cutting
-  every 30 s.
-- On short noisy clips, not cutting at all is still slightly better (9.4% at 0 dB).
+These runs used large-v3, not turbo.
+
+- Against cutting every 30 s, a baseline that does not depend on the new code:
+  on long recordings 1.7% against 10.0% without noise, and 1.9% against 8.2% at
+  10 dB. On short noisy clips, not cutting is slightly better (9.4% against 10.9%
+  at 0 dB).
+- Against the segmenter's own first version: at 0 dB, 44.0% fell to 10.9%; at
+  5 dB, 19.1% fell to 5.6%. This compares two versions of the new code, not the
+  new code with the original app.
 - A neural detector (Silero VAD) was not better: 12.0% at 0 dB and 2.9% on long
   recordings.
 
@@ -63,7 +73,7 @@ threshold and keeping more audio around each segment fixed that.
 
 ![Word error rate by noise reduction](figures/3_noise_reduction.png)
 
-DeepFilterNet3 made noisy speech clearly worse. A simple Wiener filter was worse
+These runs also used large-v3. DeepFilterNet3 made noisy speech clearly worse. A simple Wiener filter was worse
 at 10 dB and made no reliable difference at 5 and 0 dB. Whisper was trained on
 noisy audio, and the filters may remove detail that it uses. The app has the
 Wiener filter as an option that is off by default.
@@ -85,8 +95,10 @@ Most of the 132 words are a single "G-g-g-g" loop.
 ### Switches in the app
 
 With the Core AI Whisper model selected, the **Speech processing** menu on the
-recording screen turns segmentation for noisy rooms, noise reduction and the text
-filter on or off separately.
+recording screen has three switches. Noise reduction and the text filter turn on
+and off. The segmentation switch does not turn segmentation off: it chooses
+between the noise-robust values (the default) and the first version's stricter
+values.
 
 ## 3. System
 
@@ -98,12 +110,13 @@ token and keeps its earlier work in a cache.
 
 ![Time with each model layout](figures/6_model_layout.png)
 
-- To time the original layout, `benchmark/decode_coreai.py --encode-every-token`
-  runs the encoder again before every token. On 10 noisy recordings (84.6 s of
-  audio) that took 65.8 s, against 4.2 s now: **15.6 times slower, with the same
-  text**.
+- To time the original layout on the same model, `benchmark/decode_coreai.py
+  --encode-every-token` runs turbo's encoder again before every token, about 25
+  times per segment. On 10 noisy recordings (84.6 s of audio) that took 65.8 s,
+  against 4.2 s now: **15.6 times slower, with the same text** in all 10.
 - That is the least the original cost. It also ran the decoder over every earlier
-  token again, which this measurement does not repeat.
+  token again, and it used large-v3, whose decoder has 32 layers instead of 4.
+  This measurement repeats neither.
 - On the M2 Max, `encode` takes about 250 ms per segment and `decode` 3 to 4 ms per
   token. 28 minutes of audio took 78 s to transcribe, about 22 times faster than
   real time, not counting feature extraction.
@@ -147,14 +160,34 @@ points into it.
 does not offer. Times are for the same 60 files at 5 dB, run one after the other
 on an otherwise idle machine, and count only the transcription.
 
+## On an iPhone
+
+Measured 2026-12-18 on an iPhone 16 Pro Max (iOS 27.3), Release build, with the
+app's 8-bit model. The input is the three `smoke` recordings (4.8 to 7.1 s), each
+also at 48 kHz.
+
+| Mode | Text matches the reference | Model load | Time per recording | Peak memory |
+|---|---|---|---|---|
+| Offline: one pass per recording | 6 of 6 | 1.4 s | 1.66 to 1.82 s | 371 MB |
+| Live: a preview every 2 s of new audio | 6 of 6 | 4.4 s | 7.5 to 11.8 s | 363 MB |
+
+- Offline, a recording takes about a quarter of its own length.
+- Live, each preview transcribes the open segment from its start, and each pass
+  costs about as much as the offline one. The total work was 1.2 to 1.8 times the
+  length of the audio. The audio was fed as fast as the app accepted it, so this
+  is work, not delay. Whether live text falls behind during long speech has not
+  been measured.
+- Three recordings are too few to estimate accuracy. The full device benchmark
+  was stopped before it finished.
+
 ## Summary
 
 | Works | Does not work | Not known yet |
 |---|---|---|
-| Whisper produces correct text | DeepFilterNet3 | Speed, memory and heat on an iPad |
+| Whisper produces correct text | DeepFilterNet3 | Accuracy and heat on a device |
 | Segmentation for noisy rooms | Wiener filter (no gain) | Accuracy in a real classroom |
 | Filter for invented text | Silero VAD (no gain) | Delay between speech and text |
-| Encode once with a decoder cache | 4-bit weights, in every form tried | Memory use on a device |
+| Encode once with a decoder cache | 4-bit weights, in every form tried | Whether live text keeps up during long speech |
 | Turbo at half the size | | Comparison with Apple Speech |
 | 8-bit weights, per block | | Results on the `test` set |
 
